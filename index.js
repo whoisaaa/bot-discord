@@ -215,6 +215,19 @@ client.on('interactionCreate', async (interaction) => {
       // Update status di database
       db.prepare("UPDATE verifikasi SET status = 'VERIFIED' WHERE user_id = ?").run(interaction.user.id);
 
+           try {
+          const member = await interaction.guild.members.fetch(interaction.user.id);
+          const role = await interaction.guild.roles.fetch(process.env.VERIFIED_ROLE_ID);
+
+          if (role) {
+            await member.roles.add(role);
+            console.log(`Berhasil memberikan role ${role.name} kepada ${interaction.user.tag}`);
+          }
+        } catch (error) {
+          console.error('Gagal memberikan role:', error);
+        }
+
+
       await interaction.reply({
         content: 'Selamat! Akun Discord dan email Anda telah **berhasil diverifikasi**!',
         ephemeral: true,
