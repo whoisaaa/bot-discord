@@ -21,4 +21,40 @@ db.exec(`
     )
     `);
 
+// Tabel Game 1: Profil & Profesi Pemain
+db.exec(`
+  CREATE TABLE IF NOT EXISTS pemain (
+    user_id TEXT PRIMARY KEY,
+    nama TEXT NOT NULL,
+    koin INTEGER DEFAULT 100,
+    energi INTEGER DEFAULT 100,
+    profesi TEXT DEFAULT NULL,
+    tanggal_ganti_job TEXT DEFAULT '',
+    punya_alat INTEGER DEFAULT 0,
+    terakhir_kerja INTEGER DEFAULT 0
+  )
+`);
+
+// Tabel Game 2: Tas / Inventori Barang Pemain
+db.exec(`
+  CREATE TABLE IF NOT EXISTS inventori (
+    user_id TEXT NOT NULL,
+    nama_item TEXT NOT NULL,
+    jumlah INTEGER DEFAULT 0,
+    PRIMARY KEY (user_id, nama_item)
+  )
+`);
+
+// Tabel Game 3: Pasar / Perdagangan Antar Pemain
+db.exec(`
+  CREATE TABLE IF NOT EXISTS pasar (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    penjual_id TEXT NOT NULL,
+    nama_item TEXT NOT NULL,
+    jumlah INTEGER NOT NULL,
+    harga INTEGER NOT NULL
+  )
+`);
+
+
 module.exports = db;
