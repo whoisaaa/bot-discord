@@ -34,6 +34,13 @@ db.exec(`
     terakhir_kerja INTEGER DEFAULT 0
   )
 `);
+// Tambahkan di bawah CREATE TABLE IF NOT EXISTS pemain pada database.js
+try {
+  db.exec('ALTER TABLE pemain ADD COLUMN terakhir_regen INTEGER DEFAULT 0');
+} catch (e) {
+  // Diabaikan jika kolom terakhir_regen sudah ada sebelumnya
+}
+
 
 // Tabel Game 2: Tas / Inventori Barang Pemain
 db.exec(`
