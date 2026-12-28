@@ -6,6 +6,7 @@ const {
   ButtonBuilder, 
   ButtonStyle 
 } = require('discord.js');
+const { handleRpgInteraction } = require('./rpgHandler');
 const nodemailer = require('nodemailer');
 const db = require('../database'); // Pakai '../' karena masuk ke dalam folder events/
 
@@ -20,12 +21,19 @@ const transporter = nodemailer.createTransport({
 module.exports = {
   name: 'interactionCreate',
   async execute(interaction) {
+    if (interaction.isStringSelectMenu()) {
+        return await handleRpgInteraction(interaction);
+    }
+
     if (interaction.isButton()) {
         // 1. Tombol dari panel !setupverif -> Buka pop-up Email
+        
+
         if (interaction.customId === 'btn_buka_modal_email') {
         const modalEmail = new ModalBuilder()
             .setCustomId('modal_submit_email')
             .setTitle('Formulir Verifikasi Email');
+        
 
         const inputEmail = new TextInputBuilder()
             .setCustomId('input_alamat_email')
