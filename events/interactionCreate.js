@@ -21,9 +21,14 @@ const transporter = nodemailer.createTransport({
 module.exports = {
   name: 'interactionCreate',
   async execute(interaction) {
-    if (interaction.isStringSelectMenu()) {
-        return await handleRpgInteraction(interaction);
+        // Arahkan semua Select Menu, Button, atau Modal milik RPG ke rpgHandler.js
+    if (
+      interaction.isStringSelectMenu() ||
+      (interaction.customId && interaction.customId.includes('rpg_'))
+    ) {
+      return await handleRpgInteraction(interaction);
     }
+
 
     if (interaction.isButton()) {
         // 1. Tombol dari panel !setupverif -> Buka pop-up Email
