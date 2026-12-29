@@ -13,6 +13,175 @@ const db = require('../database');
 const { hitungRegenEnergi } = require('../utils/energi');
 const { formatItem, formatProfesi } = require('../utils/emoji');
 
+function buatTampilanPasar(pesanStatus = null, filterItem = 'semua') {
+  const daftarDagangan =
+    filterItem === 'semua'
+      ? db.prepare('SELECT id, penjual_id, nama_item, jumlah, harga FROM pasar').all()
+      : db.prepare('SELECT id, penjual_id, nama_item, jumlah, harga FROM pasar WHERE nama_item = ?').all(filterItem);
+
+  const menuFilter = new StringSelectMenuBuilder()
+    .setCustomId('rpg_select_filter_pasar')
+    .setPlaceholder(`🔍 Filter Barang: ${filterItem === 'semua' ? 'Semua Barang' : filterItem}`)
+    .addOptions(
+      new StringSelectMenuOptionBuilder().setLabel('Tampilkan Semua Barang').setEmoji('🌐').setValue('semua'),
+      new StringSelectMenuOptionBuilder().setLabel('Filter: Besi').setEmoji('⛓️').setValue('Besi'),
+      new StringSelectMenuOptionBuilder().setLabel('Filter: Kayu').setEmoji('🪵').setValue('Kayu'),
+      new StringSelectMenuOptionBuilder().setLabel('Filter: Tali Serat').setEmoji('🧶').setValue('Tali Serat'),
+      new StringSelectMenuOptionBuilder().setLabel('Filter: Kulit').setEmoji('🧥').setValue('Kulit'),
+      new StringSelectMenuOptionBuilder().setLabel('Filter: Daging').setEmoji('🥩').setValue('Daging')
+    );
+
+  const barisMenuFilter = new ActionRowBuilder().addComponents(menuFilter);
+
+  // 1. Jika pasar (atau hasil filter) kosong
+  if (daftarDagangan.length === 0) {
+    const kosongEmbed = new EmbedBuilder()
+      .setColor(0x95a5a6)
+      .setTitle('🛒 Papan Pasar Server')
+      .setDescription(
+        filterItem === 'semua'
+          ? '🏪 Papan pasar saat ini kosong! Belum ada barang yang dijual.'
+          : `🔍 Tidak ada dagangan **${formatItem(filterItem)}** di pasar saat ini. Pilih filter lain di bawah:`
+      );
+
+    if (pesanStatus) {
+      kosongEmbed.setFooter({ text: pesanStatus });
+    }
+
+    return {
+      content: null,
+      embeds: [kosongEmbed],
+      // Tetap tampilkan menu filter jika user sedang memfilter barang tertentu
+      components: filterItem === 'semua' ? [] : [barisMenuFilter],
+    };
+  }
+
+  // 2. Jika ada barang tersedia
+  const teksPasar = daftarDagangan
+    .map((item, idx) => `${idx + 1}. ${formatItem(item.nama_item)} (**${item.jumlah}x**) — **${item.harga} 💰**`)
+    .join('\n');
+
+  const pasarEmbed = new EmbedBuilder()
+    .setColor(0x3498db)
+    .setTitle(filterItem === 'semua' ? '🛒 Papan Pasar Server' : `🛒 Pasar — Kategori: ${formatItem(filterItem)}`)
+    .setDescription(
+      `${teksPasar}\n\n` +
+        'Pilih paket barang pada menu pertama untuk langsung membeli, atau saring kategori barang pada menu kedua:'
+    );
+
+  if (pesanStatus) {
+    pasarEmbed.setFooter({ text: pesanStatus });
+  }
+
+  const menuBeli = new StringSelectMenuBuilder()
+    .setCustomId('rpg_select_beli')
+    .setPlaceholder('🛒 Pilih barang yang ingin dibeli...')
+    .addOptions(
+      daftarDagangan.slice(0, 25).map((item) =>
+        new StringSelectMenuOptionBuilder()
+          .setLabel(`${item.nama_item} (${item.jumlah}x) — ${item.harga} Koin`)
+          .setDescription('Klik untuk langsung membeli paket barang ini')
+          .setValue(String(item.id))
+      )
+    );
+
+  const barisMenuBeli = new ActionRowBuilder().addComponents(menuBeli);
+
+  return {
+    content: null,
+    embeds: [pasarEmbed],
+    components: [barisMenuBeli, barisMenuFilter],
+  };
+}
+
+
+function buatTampilanJual(userId, pesanStatus = null) {
+  const daftarItem = db
+    .prepare('SELECT nama_item, jumlah FROM inventori WHERE user_id = ? AND jumlah > 0')
+    .all(userId);
+
+  const daganganSaya = db
+    .prepare('SELECT id, nama_item, jumlah, harga FROM pasar WHERE penjual_id = ?')
+    .all(userId);
+
+  if (daftarItem.length === 0 && daganganSaya.length === 0) {
+    const kosongEmbed = new EmbedBuilder()
+      .setColor(0xe67e22)
+      .setTitle('🏪 Etalase Penjualan & Dagangan Aktif')
+      .setDescription('🎒 Tas kamu kosong dan kamu tidak memiliki dagangan aktif di pasar!');
+
+    if (pesanStatus) kosongEmbed.setFooter({ text: pesanStatus });
+    return { embeds: [kosongEmbed], components: [] };
+  }
+
+  const teksTas =
+    daftarItem.length > 0
+      ? daftarItem.map((item) => `• ${formatItem(item.nama_item)}: **${item.jumlah} buah**`).join('\n')
+      : '*Tas kosong*';
+
+  const teksDagangan =
+    daganganSaya.length > 0
+      ? daganganSaya
+          .map((d, idx) => `${idx + 1}. ${formatItem(d.nama_item)} (**${d.jumlah}x**) — **${d.harga} 💰**`)
+          .join('\n')
+      : '*Tidak ada barang yang sedang dijual*';
+
+  const jualEmbed = new EmbedBuilder()
+    .setColor(0xe67e22)
+    .setTitle('🏪 Etalase Penjualan & Dagangan Aktif')
+    .addFields(
+      { name: '🎒 Isi Tas Kamu', value: teksTas, inline: false },
+      { name: '📋 Daganganmu di Pasar', value: teksDagangan, inline: false }
+    );
+
+  if (pesanStatus) {
+    jualEmbed.setFooter({ text: pesanStatus });
+  }
+
+  const barisKomponen = [];
+
+  // MENU 1: Dropdown Pilih Item dari Tas untuk Dijual
+  if (daftarItem.length > 0) {
+    const menuJual = new StringSelectMenuBuilder()
+      .setCustomId('rpg_select_jual')
+      .setPlaceholder('📝 Pilih barang di tas untuk dijual...')
+      .addOptions(
+        daftarItem.slice(0, 25).map((item) =>
+          new StringSelectMenuOptionBuilder()
+            .setLabel(`${item.nama_item} (Stok: ${item.jumlah})`)
+            .setDescription('Klik untuk mengatur jumlah & harga jual')
+            .setValue(item.nama_item)
+        )
+      );
+    barisKomponen.push(new ActionRowBuilder().addComponents(menuJual));
+  }
+
+  // MENU 2: Dropdown Pilih Dagangan untuk Ditarik Kembali
+  if (daganganSaya.length > 0) {
+    const menuTarik = new StringSelectMenuBuilder()
+      .setCustomId('rpg_select_tarik')
+      .setPlaceholder('🗑️ Pilih dagangan untuk ditarik kembali...')
+      .addOptions(
+        daganganSaya.slice(0, 25).map((d) =>
+          new StringSelectMenuOptionBuilder()
+            .setLabel(`${d.nama_item} (${d.jumlah}x) — ${d.harga} Koin`)
+            .setDescription('Klik untuk membatalkan penjualan & kembalikan ke tas')
+            .setValue(String(d.id))
+        )
+      );
+    barisKomponen.push(new ActionRowBuilder().addComponents(menuTarik));
+  }
+
+  return {
+    content: null,
+    embeds: [jualEmbed],
+    components: barisKomponen,
+  };
+}
+
+
+
+
 
 async function handleRpgInteraction(interaction) {
   // =========================================================
@@ -248,99 +417,16 @@ async function handleRpgInteraction(interaction) {
         db.prepare('UPDATE pemain SET punya_alat = 1 WHERE user_id = ?').run(interaction.user.id);
 
         interaction.reply({content:`Selesai membuat **${resep.namaAlat}**, Sekarang hasil bekerja meningkat menjadi 3-4 item.`})
-    }    // --- OPSI BARU: JUAL BARANG (Tampilkan Tas + Tombol Buka Formulir) ---
+    }  
+    // --- OPSI JUAL BARANG & KELOLA DAGANGAN ---
     else if (pilihan === 'jual') {
-      const daftarItem = db
-        .prepare('SELECT nama_item, jumlah FROM inventori WHERE user_id = ? AND jumlah > 0')
-        .all(interaction.user.id);
-
-      if (daftarItem.length === 0) {
-        return interaction.reply({
-          content: '🎒 Tas kamu masih kosong! Silakan bekerja terlebih dahulu sebelum berjualan.',
-          ephemeral: true,
-        });
-      }
-
-      const teksTas = daftarItem
-        .map((item) => `• ${formatItem(item.nama_item)}: **${item.jumlah} buah**`)
-        .join('\n');
-
-      const jualEmbed = new EmbedBuilder()
-        .setColor(0xe67e22)
-        .setTitle('🏪 Etalase Penjualan — Isi Tas Kamu')
-        .setDescription(
-          `Berikut adalah barang yang tersedia di tasmu:\n\n${teksTas}\n\n` +
-          'Klik tombol di bawah untuk membuka formulir penjualan!'
-        );
-
-      const tombolJual = new ButtonBuilder()
-        .setCustomId('btn_rpg_modal_jual')
-        .setLabel('Buka Formulir Jual')
-        .setEmoji('📝')
-        .setStyle(ButtonStyle.Success);
-
-      return interaction.reply({
-        embeds: [jualEmbed],
-        components: [new ActionRowBuilder().addComponents(tombolJual)],
-        ephemeral: true,
-      });
-    }    // --- OPSI BARU: BELI & CARI BARANG DI PASAR ---
+    return interaction.reply({ ...buatTampilanJual(interaction.user.id), ephemeral: true });
+    }    
+    // --- OPSI BARU: BELI & CARI BARANG DI PASAR ---
         else if (pilihan === 'beli') {
-      const daftarDagangan = db.prepare('SELECT id, penjual_id, nama_item, jumlah, harga FROM pasar').all();
-
-      if (daftarDagangan.length === 0) {
-        return interaction.reply({
-          content: '🏪 Papan pasar saat ini masih kosong! Belum ada pemain yang berjualan.',
-          ephemeral: true,
-        });
-      }
-
-      // 1. Susun daftar teks bersih (tanpa ID & tanpa nama penjual)
-      const teksPasar = daftarDagangan
-        .map((item, idx) => `${idx + 1}. ${formatItem(item.nama_item)} (**${item.jumlah}x**) — **${item.harga} 💰**`)
-        .join('\n');
-
-      // 2. Buat kartu Embed pasar (wajib ada sebelum dikirim di embeds: [pasarEmbed])
-      const pasarEmbed = new EmbedBuilder()
-        .setColor(0x3498db)
-        .setTitle('🛒 Papan Pasar Server')
-        .setDescription(
-          `${teksPasar}\n\n` +
-            'Pilih paket barang pada menu dropdown di bawah untuk langsung membeli, atau gunakan tombol **Cari Nama Barang**:'
-        );
-
-      // 3. Buat menu dropdown pembelian otomatis (bungkus item.id dengan String())
-      const menuBeli = new StringSelectMenuBuilder()
-        .setCustomId('rpg_select_beli')
-        .setPlaceholder('🛒 Pilih barang yang ingin dibeli...')
-        .addOptions(
-          daftarDagangan.slice(0, 25).map((item) =>
-            new StringSelectMenuOptionBuilder()
-              .setLabel(`${item.nama_item} (${item.jumlah}x) — ${item.harga} Koin`)
-              .setDescription('Klik untuk langsung membeli paket barang ini')
-              .setValue(String(item.id))
-          )
-        );
-
-      const barisMenuBeli = new ActionRowBuilder().addComponents(menuBeli);
-      const barisTombolCari = new ActionRowBuilder().addComponents(
-        new ButtonBuilder()
-          .setCustomId('btn_rpg_modal_cari')
-          .setLabel('Cari Nama Barang')
-          .setEmoji('🔍')
-          .setStyle(ButtonStyle.Primary)
-      );
-
-      return interaction.reply({
-        embeds: [pasarEmbed],
-        components: [barisMenuBeli, barisTombolCari],
-        ephemeral: true,
-      });
+      const tampilan = buatTampilanPasar();
+      return interaction.reply({ ...tampilan, ephemeral: true });
     }
-
-
-
-
     // Placeholder sementara untuk opsi yang belum dikerjakan
     else {
       return interaction.reply({
@@ -354,58 +440,9 @@ async function handleRpgInteraction(interaction) {
   // 3. MENANGANI TOMBOL GAME (isButton)
   // =========================================================
   if (interaction.isButton()) {
-    if (interaction.customId === 'btn_rpg_modal_jual') {
-      const modalJual = new ModalBuilder()
-        .setCustomId('modal_rpg_jual')
-        .setTitle('Formulir Jual Barang ke Pasar');
-
-      const inputNama = new TextInputBuilder()
-        .setCustomId('jual_nama_item')
-        .setLabel('Nama Barang (Contoh: Besi, Kayu, Tali Serat)')
-        .setPlaceholder('Ketik nama barang sesuai di tasmu...')
-        .setStyle(TextInputStyle.Short)
-        .setRequired(true);
-
-      const inputJumlah = new TextInputBuilder()
-        .setCustomId('jual_jumlah')
-        .setLabel('Jumlah Barang yang Dijual')
-        .setPlaceholder('Contoh: 3')
-        .setStyle(TextInputStyle.Short)
-        .setRequired(true);
-
-      const inputHarga = new TextInputBuilder()
-        .setCustomId('jual_harga')
-        .setLabel('Harga Total (dalam Koin)')
-        .setPlaceholder('Contoh: 45')
-        .setStyle(TextInputStyle.Short)
-        .setRequired(true);
-
-      // Di Discord, 1 TextInput wajib dibungkus dalam 1 ActionRow tersendiri
-      modalJual.addComponents(
-        new ActionRowBuilder().addComponents(inputNama),
-        new ActionRowBuilder().addComponents(inputJumlah),
-        new ActionRowBuilder().addComponents(inputHarga)
-      );
-
-      return await interaction.showModal(modalJual);
-    }else if (interaction.customId === 'btn_rpg_modal_beli') {
-      const modalBeli = new ModalBuilder()
-        .setCustomId('modal_rpg_beli')
-        .setTitle('Beli Barang dari Pasar');
-
-      const inputId = new TextInputBuilder()
-        .setCustomId('beli_id_dagangan')
-        .setLabel('Masukkan Nomor ID Dagangan')
-        .setPlaceholder('Contoh: 1')
-        .setStyle(TextInputStyle.Short)
-        .setRequired(true);
-
-      modalBeli.addComponents(new ActionRowBuilder().addComponents(inputId));
-      return await interaction.showModal(modalBeli);
-    }
-
+    
     // Tombol Membuka Pop-up Pencarian Nama Barang
-    else if (interaction.customId === 'btn_rpg_modal_cari') {
+    if (interaction.customId === 'btn_rpg_modal_cari') {
       const modalCari = new ModalBuilder()
         .setCustomId('modal_rpg_cari')
         .setTitle('Cari Barang di Pasar');
@@ -419,7 +456,7 @@ async function handleRpgInteraction(interaction) {
 
       modalCari.addComponents(new ActionRowBuilder().addComponents(inputKataKunci));
       return await interaction.showModal(modalCari);
-    }
+    } 
   }    // Tombol Membuka Pop-up Beli Berdasarkan ID
     
 
@@ -428,47 +465,38 @@ async function handleRpgInteraction(interaction) {
   // 4. MENANGANI PENGIRIMAN POP-UP GAME (isModalSubmit)
   // =========================================================
   else if (interaction.isModalSubmit()) {
-    if (interaction.customId === 'modal_rpg_jual') {
-      const namaItemRaw = interaction.fields.getTextInputValue('jual_nama_item').trim();
+        if (interaction.customId.startsWith('modal_rpg_jual:')) {
+      // Ambil kembali nama barang yang disisipkan setelah tanda ':'
+      const namaItemRapih = interaction.customId.split(':')[1];
       const jumlah = parseInt(interaction.fields.getTextInputValue('jual_jumlah').trim(), 10);
       const harga = parseInt(interaction.fields.getTextInputValue('jual_harga').trim(), 10);
 
       if (isNaN(jumlah) || jumlah <= 0) {
-        return interaction.reply({ content: '❌ Jumlah barang harus berupa angka minimal 1!', ephemeral: true });
+        return interaction.update(buatTampilanJual(interaction.user.id, '❌ Jumlah barang harus angka minimal 1!'));
       }
       if (isNaN(harga) || harga <= 0) {
-        return interaction.reply({ content: '❌ Harga total harus berupa angka minimal 1 Koin!', ephemeral: true });
+        return interaction.update(buatTampilanJual(interaction.user.id, '❌ Harga total harus angka minimal 1 Koin!'));
       }
-
-      // Standarisasi huruf kapital awal kata (misal: "tali serat" -> "Tali Serat")
-      const namaItemRapih = namaItemRaw
-        .toLowerCase()
-        .split(' ')
-        .map((kata) => kata.charAt(0).toUpperCase() + kata.slice(1))
-        .join(' ');
 
       const cekStok = db
         .prepare('SELECT jumlah FROM inventori WHERE user_id = ? AND nama_item = ?')
         .get(interaction.user.id, namaItemRapih);
 
       if (!cekStok || cekStok.jumlah < jumlah) {
-        return interaction.reply({
-          content: `❌ Stok ${formatItem(namaItemRapih)} di tasmu tidak cukup!`,
-          ephemeral: true,
-        });
+        return interaction.update(
+          buatTampilanJual(interaction.user.id, `❌ Stok ${namaItemRapih} di tasmu tidak cukup!`)
+        );
       }
 
-      // Potong stok dari inventori & masukkan ke tabel pasar
       db.prepare('UPDATE inventori SET jumlah = jumlah - ? WHERE user_id = ? AND nama_item = ?')
         .run(jumlah, interaction.user.id, namaItemRapih);
 
       db.prepare('INSERT INTO pasar (penjual_id, nama_item, jumlah, harga) VALUES (?, ?, ?, ?)')
         .run(interaction.user.id, namaItemRapih, jumlah, harga);
 
-      return interaction.reply({
-        content: `✅ Berhasil memajang **${jumlah}x ${formatItem(namaItemRapih)}** di pasar seharga **${harga} 💰**!`,
-        ephemeral: true,
-      });
+      return interaction.update(
+        buatTampilanJual(interaction.user.id, `✅ Berhasil memajang ${jumlah}x ${namaItemRapih} seharga ${harga} Koin!`)
+      );
     }
         // 1. Saat pengguna mengirimkan Kata Kunci Pencarian Pasar
         else if (interaction.customId === 'modal_rpg_cari') {
@@ -575,8 +603,6 @@ async function handleRpgInteraction(interaction) {
     }
 
   }
-
-
   // =========================================================
   // 2. MENANGANI PILIHAN PROFESI DARI DROPDOWN KE-2
   // =========================================================
@@ -606,38 +632,25 @@ async function handleRpgInteraction(interaction) {
       content: `Profesi kamu hari ini resmi ditetapkan sebagai **${profesiDipilih}**!`,
       ephemeral: true,
     });
-  }  // =========================================================
-  // MENANGANI PEMBELIAN LANGSUNG DARI DROPDOWN PASAR
-  // =========================================================
-  else if (interaction.customId === 'rpg_select_beli') {
+  }    else if (interaction.customId === 'rpg_select_beli') {
     const idDagangan = interaction.values[0];
     const dagangan = db.prepare('SELECT * FROM pasar WHERE id = ?').get(idDagangan);
 
     if (!dagangan) {
-      return interaction.reply({
-        content: '❌ Barang ini sudah tidak tersedia atau dibeli orang lain!',
-        ephemeral: true,
-      });
+      return interaction.update(buatTampilanPasar('❌ Barang ini sudah tidak tersedia atau dibeli orang lain!'));
     }
     if (dagangan.penjual_id === interaction.user.id) {
-      return interaction.reply({
-        content: '❌ Kamu tidak bisa membeli barang daganganmu sendiri!',
-        ephemeral: true,
-      });
+      return interaction.update(buatTampilanPasar('❌ Kamu tidak bisa membeli barang daganganmu sendiri!'));
     }
 
     const pembeli = db.prepare('SELECT koin FROM pemain WHERE user_id = ?').get(interaction.user.id);
     if (!pembeli) {
-      return interaction.reply({
-        content: '❌ Kamu belum memiliki karakter! Pilih **Daftar Karakter** terlebih dahulu.',
-        ephemeral: true,
-      });
+      return interaction.update(buatTampilanPasar('❌ Kamu belum mendaftar! Pilih Daftar Karakter terlebih dahulu.'));
     }
     if (pembeli.koin < dagangan.harga) {
-      return interaction.reply({
-        content: `❌ Koin kamu tidak cukup! Butuh **${dagangan.harga} 💰**, koinmu saat ini **${pembeli.koin} 💰**.`,
-        ephemeral: true,
-      });
+      return interaction.update(
+        buatTampilanPasar(`❌ Koin tidak cukup! Butuh ${dagangan.harga} Koin, koinmu ${pembeli.koin} Koin.`)
+      );
     }
 
     // Eksekusi 4 langkah transaksi SQL
@@ -650,13 +663,73 @@ async function handleRpgInteraction(interaction) {
     `).run(interaction.user.id, dagangan.nama_item, dagangan.jumlah);
     db.prepare('DELETE FROM pasar WHERE id = ?').run(idDagangan);
 
-    return interaction.update({
-      content: `✅ Berhasil membeli **${dagangan.jumlah}x ${formatItem(dagangan.nama_item)}** seharga **${dagangan.harga} 💰**!`,
-      embeds: [],
-      components: [],
-    });
+    // Perbarui kartu pasar & tampilkan notifikasi sukses di Footer!
+    return interaction.update(
+      buatTampilanPasar(`✅ Berhasil membeli ${dagangan.jumlah}x ${dagangan.nama_item} seharga ${dagangan.harga} Koin!`)
+    );
+  }  else if (interaction.customId === 'rpg_select_tarik') {
+  const idDagangan = interaction.values[0];
+  const dagangan = db
+    .prepare('SELECT * FROM pasar WHERE id = ? AND penjual_id = ?')
+    .get(idDagangan, interaction.user.id);
+
+  if (!dagangan) {
+    return interaction.update(
+      buatTampilanJual(interaction.user.id, '❌ Dagangan tidak ditemukan (mungkin baru saja terjual!).')
+    );
   }
 
-}
+  // 1. Kembalikan barang ke tabel inventori
+  db.prepare(`
+    INSERT INTO inventori (user_id, nama_item, jumlah)
+    VALUES (?, ?, ?)
+    ON CONFLICT(user_id, nama_item) DO UPDATE SET jumlah = jumlah + excluded.jumlah
+  `).run(interaction.user.id, dagangan.nama_item, dagangan.jumlah);
 
+  // 2. Hapus dari tabel pasar
+  db.prepare('DELETE FROM pasar WHERE id = ?').run(idDagangan);
+
+  return interaction.update(
+    buatTampilanJual(interaction.user.id, `✅ Berhasil menarik ${dagangan.jumlah}x ${dagangan.nama_item} kembali ke tas!`)
+  );
+  }  else if (interaction.customId === 'rpg_select_jual') {
+    const namaItemDipilih = interaction.values[0];
+    const stok = db
+      .prepare('SELECT jumlah FROM inventori WHERE user_id = ? AND nama_item = ?')
+      .get(interaction.user.id, namaItemDipilih);
+
+    if (!stok || stok.jumlah <= 0) {
+      return interaction.update(buatTampilanJual(interaction.user.id, `❌ Stok ${namaItemDipilih} sudah habis!`));
+    }
+
+    // Sisipkan nama item ke dalam customId Modal menggunakan pemisah ':'
+    const modalJual = new ModalBuilder()
+      .setCustomId(`modal_rpg_jual:${namaItemDipilih}`)
+      .setTitle(`Jual ${namaItemDipilih} (Stok: ${stok.jumlah})`);
+
+    const inputJumlah = new TextInputBuilder()
+      .setCustomId('jual_jumlah')
+      .setLabel(`Jumlah Dijual (Maksimal ${stok.jumlah} buah)`)
+      .setPlaceholder(`Contoh: 1 atau ${stok.jumlah}`)
+      .setStyle(TextInputStyle.Short)
+      .setRequired(true);
+
+    const inputHarga = new TextInputBuilder()
+      .setCustomId('jual_harga')
+      .setLabel('Harga Total (dalam Koin)')
+      .setPlaceholder('Contoh: 45')
+      .setStyle(TextInputStyle.Short)
+      .setRequired(true);
+
+    modalJual.addComponents(
+      new ActionRowBuilder().addComponents(inputJumlah),
+      new ActionRowBuilder().addComponents(inputHarga)
+    );
+
+    return await interaction.showModal(modalJual);
+  }  else if (interaction.customId === 'rpg_select_filter_pasar') {
+    const filterDipilih = interaction.values[0];
+    return interaction.update(buatTampilanPasar(null, filterDipilih));
+  }
+}
 module.exports = { handleRpgInteraction };
