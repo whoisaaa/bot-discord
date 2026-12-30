@@ -63,5 +63,23 @@ db.exec(`
   )
 `);
 
+// Tambah kolom absen harian di tabel pemain
+try {
+  db.exec("ALTER TABLE pemain ADD COLUMN terakhir_daily TEXT DEFAULT ''");
+} catch (e) {}
+
+// Tabel baru khusus Misi Harian
+db.exec(`
+  CREATE TABLE IF NOT EXISTS misi_harian (
+    user_id TEXT NOT NULL,
+    kode_misi TEXT NOT NULL,
+    tanggal TEXT NOT NULL,
+    progres INTEGER DEFAULT 0,
+    diklaim INTEGER DEFAULT 0,
+    PRIMARY KEY (user_id, kode_misi, tanggal)
+  )
+`);
+
+
 
 module.exports = db;

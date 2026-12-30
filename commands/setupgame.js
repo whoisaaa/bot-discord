@@ -19,6 +19,7 @@ module.exports = {
           '> 🎭 **Pilih Job:** \nPilih 1 dari 5 profesi *(Reset tiap ganti hari)*\n' +
           '> ⚒️ **Kerja:** \nKumpulkan bahan mentah sesuai profesimu\n' +
           '> 🛠️ **Craft Alat:** \nRakit alat kerja untuk hasil panen 2x lipat\n' +
+          '> 🔋 **Pulihkan energi:** \nMakan dan beristrahat untuk memulihkan energi\n' +
           '> 🎒 **Cek Tas & Profil:** \nLihat koin, energi, dan isi inventori\n' +
           '> 🏪 **Jual Barang:** \nCek isi tas & pajang barang ke pasar\n' +
           '> 🛒 **Beli & Cari Barang:** \nTelusuri pasar & beli kebutuhanmu\n' +
@@ -56,6 +57,11 @@ module.exports = {
           .setEmoji('🎒')
           .setValue('tas'),
         new StringSelectMenuOptionBuilder()
+          .setLabel('Pulihkan Energi')
+          .setDescription('Makan Daging (+30 ⚡) atau Istirahat (25 💰)')
+          .setEmoji('⚡')
+          .setValue('energi'),
+        new StringSelectMenuOptionBuilder()
           .setLabel('Jual Barang')
           .setDescription('Lihat isi tas & buka formulir jual')
           .setEmoji('🏪')
@@ -65,6 +71,11 @@ module.exports = {
           .setDescription('Lihat pasar, cari barang, & beli')
           .setEmoji('🛒')
           .setValue('beli'),
+        new StringSelectMenuOptionBuilder()
+          .setLabel('Daily & Misi Harian')
+          .setDescription('Klaim bonus absen & hadiah misi kerja harian')
+          .setEmoji('📅')
+          .setValue('daily'),
         new StringSelectMenuOptionBuilder()
           .setLabel('Leaderboard')
           .setDescription('Lihat peringkat pemain terkaya')
