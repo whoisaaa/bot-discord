@@ -9,23 +9,37 @@ module.exports = {
   name: '!setupgame',
   description: 'Memunculkan panel menu interaktif game RPG',
   async execute(message, args) {
-    const gameEmbed = new EmbedBuilder()
-      .setColor(0xf1c40f) // Warna emas
-      .setTitle('⚔️ Pusat Kendali Petualangan & Ekonomi')
+      const gameEmbed = new EmbedBuilder()
+      .setColor(0xd4af37)
+      .setTitle('NusaNiaga — Pusat Petualangan & Ekonomi')
+      .setThumbnail(message.client.user.displayAvatarURL())
       .setDescription(
-        'Selamat datang di dunia ekonomi berbasis pemain! Setiap profesi saling membutuhkan—bekerja, berdagang di pasar, dan rakit alat terbaikmu.\n\n' +
-          '📌 **Panduan Menu Aksi:**\n' +
-          '> 📝 **Daftar Karakter:** \nBuat akun baru *(Modal 100 💰 & 100 ⚡)*\n' +
-          '> 🎭 **Pilih Job:** \nPilih 1 dari 5 profesi *(Reset tiap ganti hari)*\n' +
-          '> ⚒️ **Kerja:** \nKumpulkan bahan mentah sesuai profesimu\n' +
-          '> 🛠️ **Craft Alat:** \nRakit alat kerja untuk hasil panen 2x lipat\n' +
-          '> 🔋 **Pulihkan energi:** \nMakan dan beristrahat untuk memulihkan energi\n' +
-          '> 🎒 **Cek Tas & Profil:** \nLihat koin, energi, dan isi inventori\n' +
-          '> 🏪 **Jual Barang:** \nCek isi tas & pajang barang ke pasar\n' +
-          '> 🛒 **Beli & Cari Barang:** \nTelusuri pasar & beli kebutuhanmu\n' +
-          '> 🏆 **Leaderboard:** \nPeringkat 5 petualang terkaya di server'
+        'Selamat datang di dunia ekonomi berbasis pemain. Setiap profesi saling bergantung—bekerja, berdagang di pasar, dan rakit alat terbaikmu.\n\n' +
+          '**Panduan Menu Aksi**\n\n' +
+          '> **Daftar Karakter**\n' +
+          '> Buat akun baru *(Modal 100 Koin & 100 Energi)*\n\n' +
+          '> **Pilih Job**\n' +
+          '> Pilih 1 dari 5 profesi *(Reset tiap pergantian hari)*\n\n' +
+          '> **Kerja**\n' +
+          '> Kumpulkan bahan mentah sesuai profesimu\n\n' +
+          '> **Craft Alat**\n' +
+          '> Rakit alat kerja untuk hasil panen 2x lipat\n\n' +
+          '> **Pulihkan Energi**\n' +
+          '> Makan daging atau beristirahat di penginapan\n\n' +
+          '> **Cek Tas & Profil**\n' +
+          '> Lihat koin, energi, dan isi inventori\n\n' +
+          '> **Jual Barang**\n' +
+          '> Kelola isi tas & dagangan aktif di pasar\n\n' +
+          '> **Beli & Cari Barang**\n' +
+          '> Telusuri pasar & beli kebutuhanmu\n\n' +
+          '> **Daily & Misi Harian**\n' +
+          '> Klaim absen dan hadiah misi harian\n\n' +
+          '> **Leaderboard**\n' +
+          '> Peringkat 5 pemain terkaya di server'
       )
-      .setFooter({ text: 'Pilih salah satu aksi pada menu dropdown di bawah • Balasan bersifat pribadi' });
+      .setFooter({ text: 'Pilih aksi pada menu di bawah • Seluruh balasan bersifat pribadi' });
+
+
 
     const menuAksi = new StringSelectMenuBuilder()
       .setCustomId('rpg_menu_utama')

@@ -1,3 +1,10 @@
+const { EmbedBuilder } = require('discord.js');
+
+const temaWarna = {
+  emas: 0xd4af37,   // Warna utama logo (Profil, Menu Utama, Leaderboard, Misi)
+  marun: 0x8b1e1e,  // Warna aksen logo (Pasar, Jual-Beli, Energi, Aktivitas)
+};
+
 const emojiItem = {
   Besi: '⛓️',
   Kayu: '🪵',
@@ -15,17 +22,28 @@ const emojiProfesi = {
 };
 
 // Fungsi untuk menampilkan nama item lengkap dengan emojinya (contoh: "⛓️ Besi")
+// Menampilkan nama item bersih tanpa emoji (contoh: "Besi")
 function formatItem(namaItem) {
-  const ikon = emojiItem[namaItem] || '📦';
-  return `${ikon} ${namaItem}`;
+  return namaItem;
 }
 
-// Fungsi untuk menampilkan profesi dengan emojinya (contoh: "⛏️ Penambang")
+// Menampilkan nama profesi bersih dengan huruf awal kapital (contoh: "Peternak")
 function formatProfesi(namaProfesi) {
-  if (!namaProfesi) return '❓ Belum memilih';
-  const ikon = emojiProfesi[namaProfesi.toLowerCase()] || '👤';
-  const namaKapital = namaProfesi.charAt(0).toUpperCase() + namaProfesi.slice(1);
-  return `${ikon} ${namaKapital}`;
+  if (!namaProfesi) return 'Belum memilih';
+  return namaProfesi.charAt(0).toUpperCase() + namaProfesi.slice(1);
 }
 
-module.exports = { emojiItem, emojiProfesi, formatItem, formatProfesi };
+
+function kartuBelumDaftar() {
+  const embed = new EmbedBuilder()
+    .setColor(temaWarna.marun)
+    .setTitle('Karakter Belum Terdaftar')
+    .setDescription(
+      'Kamu belum memiliki akun petualang di **NusaNiaga**.\n\n' +
+        '> Pilih **Daftar Karakter** pada menu utama untuk membuat akun dengan modal **100 Koin** & **100 Energi**.'
+    );
+
+  return { content: null, embeds: [embed], components: [] };
+}
+
+module.exports = { temaWarna, emojiItem, emojiProfesi, formatItem, formatProfesi, kartuBelumDaftar };
