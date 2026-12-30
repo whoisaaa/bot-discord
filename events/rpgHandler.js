@@ -33,15 +33,17 @@ async function handleRpgInteraction(interaction) {
    // 3. Rute Pasar (jual, beli, dan semua interaksi pasar)
   if (
     ['jual', 'beli'].includes(pilihan) ||
-    ['rpg_select_jual', 'rpg_select_tarik', 'rpg_select_filter_pasar'].includes(
+    ['rpg_select_jual', 'rpg_select_tarik', 'rpg_pasar_kategori', 'btn_rpg_pasar_awal'].includes(
       interaction.customId
     ) ||
     (interaction.customId &&
       (interaction.customId.startsWith('modal_rpg_jual:') ||
-        interaction.customId.startsWith('rpg_select_beli:')))
+        interaction.customId.startsWith('rpg_select_beli:') ||
+        interaction.customId.startsWith('btn_rpg_pasar_page:')))
   ) {
     return await handlePasar(interaction, pilihan);
   }
+
 
 }
 
