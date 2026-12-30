@@ -1,3 +1,4 @@
+const { buatPanelUtama } = require('../commands/setupgame');
 const { handleKarakter } = require('../rpg/karakter');
 const { handleAktivitas } = require('../rpg/aktivitas');
 const { handlePasar } = require('../rpg/pasar');
@@ -8,7 +9,12 @@ async function handleRpgInteraction(interaction) {
       ? interaction.values[0]
       : null;
 
-  // 1. Rute Karakter (daftar, pilihjob, tas, leaderboard)
+  // Reset pilihan dropdown pada panel utama agar opsi yang sama bisa dipilih ulang kapan saja
+  if (pilihan && interaction.message) {
+    interaction.message.edit(buatPanelUtama(interaction.client)).catch(() => {});
+  }
+
+  // 1. Rute Karakter
   if (
     ['daftar', 'pilihjob', 'tas', 'leaderboard'].includes(pilihan) ||
     interaction.customId === 'rpg_menu_pilih_profesi'
@@ -16,7 +22,7 @@ async function handleRpgInteraction(interaction) {
     return await handleKarakter(interaction, pilihan);
   }
 
-  // 2. Rute Aktivitas (kerja, craft, energi, daily, serta semua tombol aktivitas)
+  // 2. Rute Aktivitas
   if (
     ['kerja', 'craft', 'energi', 'daily'].includes(pilihan) ||
     [
@@ -30,12 +36,10 @@ async function handleRpgInteraction(interaction) {
     return await handleAktivitas(interaction, pilihan);
   }
 
-   // 3. Rute Pasar (jual, beli, dan semua interaksi pasar)
+  // 3. Rute Pasar
   if (
     ['jual', 'beli'].includes(pilihan) ||
-    ['rpg_select_jual', 'rpg_select_tarik', 'rpg_pasar_kategori', 'btn_rpg_pasar_awal'].includes(
-      interaction.customId
-    ) ||
+    ['rpg_select_jual', 'rpg_select_tarik', 'rpg_pasar_kategori'].includes(interaction.customId) ||
     (interaction.customId &&
       (interaction.customId.startsWith('modal_rpg_jual:') ||
         interaction.customId.startsWith('rpg_select_beli:') ||
@@ -43,8 +47,6 @@ async function handleRpgInteraction(interaction) {
   ) {
     return await handlePasar(interaction, pilihan);
   }
-
-
 }
 
 module.exports = { handleRpgInteraction };

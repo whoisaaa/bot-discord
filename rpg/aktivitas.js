@@ -5,6 +5,7 @@ const { temaWarna, formatItem, formatProfesi, kartuBelumDaftar } = require('../u
 const { daftarMisi, tambahProgresMisi } = require('../utils/misi');
 const { GoogleGenAI } = require('@google/genai');
 const ai = new GoogleGenAI({});
+const { tambahExpKarakter, tambahExpProfesi } = require('../utils/level');
 
 const sedangBekerja = new Set();
 
@@ -144,16 +145,31 @@ async function jalankanKerja(interaction, isTombolUlang = false) {
       ON CONFLICT(user_id, nama_item) DO UPDATE SET jumlah = jumlah + excluded.jumlah
     `).run(interaction.user.id, itemDidapat, jumlahDidapat);
 
-    // 6. Perbarui kartu "Sedang Bekerja..." menjadi "Laporan Hasil Kerja"
+        // 5b. Tambahkan +25 EXP Karakter & +25 EXP Profesi
+    const infoChar = tambahExpKarakter(interaction.user.id, 25);
+    const infoJob = tambahExpProfesi(interaction.user.id, dataPemain.profesi, 25);
+
+        let barisStatusLevel = '';
+    if (infoChar?.naikLevel) {
+      barisStatusLevel += `\n> **Kenaikan Level:** Karakter naik ke **Lv.${infoChar.level}** (+${infoChar.totalBonusKoin} Koin)`;
+    }
+    if (infoJob?.naikLevel) {
+      barisStatusLevel += `\n> **Kenaikan Profesi:** ${formatProfesi(dataPemain.profesi)} naik ke **Lv.${infoJob.level}**`;
+    }
+
     const hasilKerjaEmbed = new EmbedBuilder()
       .setColor(temaWarna.emas)
       .setTitle('Laporan Hasil Kerja')
-      .setDescription(`> *"${ceritaKerja}"*`)
-      .addFields(
-        { name: 'Hasil Diperoleh', value: `**${jumlahDidapat}x ${formatItem(itemDidapat)}**`, inline: true },
-        { name: 'Sisa Energi', value: `**${sisaEnergi} / 100**`, inline: true }
+      .setDescription(
+        `> *"${ceritaKerja}"*\n\n` +
+          '**Rincian Hasil**\n' +
+          `> **Diperoleh:** ${jumlahDidapat}x ${formatItem(itemDidapat)}\n` +
+          `> **Sisa Energi:** ${sisaEnergi}/100\n` +
+          `> **EXP Karakter:** Lv.${infoChar.level} *(${infoChar.exp}/${infoChar.syaratExp} EXP)*\n` +
+          `> **EXP Profesi:** Lv.${infoJob.level} *(${infoJob.exp}/${infoJob.syaratExp} EXP)*${barisStatusLevel}`
       )
-      .setFooter({ text: 'Cooldown kerja: 30 detik • Klik tombol di bawah untuk bekerja lagi' });
+      .setFooter({ text: 'Cooldown kerja: 30 detik | Klik tombol di bawah untuk bekerja lagi' });
+
 
     return await interaction.editReply({
       content: null,
@@ -180,23 +196,32 @@ function buatTampilanDaily(userId, pesanStatus = null) {
 
   let adaYangBisaDiklaim = false;
 
-    const teksMisi = daftarMisi
-    .map((m) => {
-      const catatan = dataMisiUser.find((d) => d.kode_misi === m.kode);
-      const progres = catatan ? catatan.progres : 0;
-      const diklaim = catatan ? catatan.diklaim === 1 : false;
+  // Kelompokkan tampilan misi per kategori agar rapi di HP maupun PC
+  const kategoriList = ['Kerja', 'Dagangan Terjual', 'Pembelian'];
+  const blokKategori = kategoriList
+    .map((namaKat) => {
+      const barisMisi = daftarMisi
+        .filter((m) => m.kategori === namaKat)
+        .map((m) => {
+          const catatan = dataMisiUser.find((d) => d.kode_misi === m.kode);
+          const progres = catatan ? catatan.progres : 0;
+          const diklaim = catatan ? catatan.diklaim === 1 : false;
 
-      if (diklaim) {
-        return `> ~~${m.nama}~~\n> *Sudah diklaim*`;
-      } else if (progres >= m.target) {
-        adaYangBisaDiklaim = true;
-        return `> **${m.nama}**\n> **Siap diklaim (+${m.hadiah} Koin)**`;
-      } else {
-        return `> **${m.nama}**\n> Progres: **${progres}/${m.target}** | Hadiah: **${m.hadiah} Koin**`;
-      }
+            if (diklaim) {
+                return `> ~~${m.nama}~~ | *Selesai*`;
+            } else if (progres >= m.target) {
+                adaYangBisaDiklaim = true;
+                return `> **${m.nama}** | **Siap Klaim**`;
+            } else {
+                return `> ${m.nama} | Progres: **${progres}/${m.target}**`;
+            }
+
+        })
+        .join('\n');
+
+      return `**Misi ${namaKat}**\n${barisMisi}`;
     })
     .join('\n\n');
-
 
   const statusAbsenTeks = sudahDaily
     ? '> *Sudah diklaim hari ini*'
@@ -207,12 +232,11 @@ function buatTampilanDaily(userId, pesanStatus = null) {
     .setTitle('Bonus Harian & Papan Misi')
     .setDescription(
       `**Absen Harian**\n${statusAbsenTeks}\n\n` +
-        `**Daftar Misi Harian**\n${teksMisi}`
-    );
-
-  if (pesanStatus) {
-    dailyEmbed.setFooter({ text: pesanStatus });
-  }
+        `${blokKategori}`
+    )
+    .setFooter({
+      text: pesanStatus || 'Seluruh misi di-reset otomatis setiap pergantian hari',
+    });
 
   const barisTombol = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
@@ -233,6 +257,7 @@ function buatTampilanDaily(userId, pesanStatus = null) {
     components: [barisTombol],
   };
 }
+
 
 
 
@@ -461,13 +486,15 @@ async function handleAktivitas(interaction, pilihan) {
       .prepare('SELECT kode_misi, progres, diklaim FROM misi_harian WHERE user_id = ? AND tanggal = ?')
       .all(interaction.user.id, hariIni);
 
-    let totalHadiah = 0;
+        let totalHadiah = 0;
+    let totalExp = 0;
     let jumlahMisiDiklaim = 0;
 
     for (const m of daftarMisi) {
       const catatan = dataMisiUser.find((d) => d.kode_misi === m.kode);
       if (catatan && catatan.progres >= m.target && catatan.diklaim === 0) {
         totalHadiah += m.hadiah;
+        totalExp += m.exp || 0;
         jumlahMisiDiklaim += 1;
         db.prepare('UPDATE misi_harian SET diklaim = 1 WHERE user_id = ? AND kode_misi = ? AND tanggal = ?')
           .run(interaction.user.id, m.kode, hariIni);
@@ -475,15 +502,17 @@ async function handleAktivitas(interaction, pilihan) {
     }
 
     if (totalHadiah === 0) {
-      return interaction.update(buatTampilanDaily(interaction.user.id, '❌ Tidak ada hadiah misi yang siap diklaim!'));
+      return interaction.update(buatTampilanDaily(interaction.user.id, 'Tidak ada hadiah misi yang siap diklaim.'));
     }
 
     db.prepare('UPDATE pemain SET koin = koin + ? WHERE user_id = ?').run(totalHadiah, interaction.user.id);
+    const infoLevel = tambahExpKarakter(interaction.user.id, totalExp);
 
+    const teksNaikLevel = infoLevel?.naikLevel ? ` | Naik ke Lv.${infoLevel.level}!` : '';
     return interaction.update(
       buatTampilanDaily(
         interaction.user.id,
-        `✅ Berhasil mengklaim ${jumlahMisiDiklaim} misi! Total +${totalHadiah} Koin masuk ke kantongmu.`
+        `Klaim ${jumlahMisiDiklaim} misi berhasil (+${totalHadiah} Koin | +${totalExp} EXP${teksNaikLevel}).`
       )
     );
   }

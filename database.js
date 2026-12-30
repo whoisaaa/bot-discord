@@ -80,6 +80,27 @@ db.exec(`
   )
 `);
 
+// Tambahan kolom Level & EXP Karakter
+for (const sql of [
+  'ALTER TABLE pemain ADD COLUMN level INTEGER DEFAULT 1',
+  'ALTER TABLE pemain ADD COLUMN exp INTEGER DEFAULT 0',
+]) {
+  try {
+    db.exec(sql);
+  } catch (e) {}
+}
+
+// Tabel Level & EXP Tiap Profesi
+db.exec(`
+  CREATE TABLE IF NOT EXISTS level_profesi (
+    user_id TEXT NOT NULL,
+    profesi TEXT NOT NULL,
+    level INTEGER DEFAULT 1,
+    exp INTEGER DEFAULT 0,
+    PRIMARY KEY (user_id, profesi)
+  )
+`);
+
 
 
 module.exports = db;

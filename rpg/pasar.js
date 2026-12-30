@@ -12,6 +12,7 @@ const {
 const db = require('../database');
 const { temaWarna, formatItem, kartuBelumDaftar } = require('../utils/emoji');
 const { tambahProgresMisi } = require('../utils/misi');
+const { tambahExpKarakter, tambahExpProfesi } = require('../utils/level');
 
 // Halaman 1: Tampilan Awal Pemilihan Kategori Pasar
 function buatTampilanKategoriPasar() {
@@ -360,15 +361,22 @@ async function handlePasar(interaction, pilihan) {
       `).run(interaction.user.id, dagangan.nama_item, dagangan.jumlah);
       db.prepare('DELETE FROM pasar WHERE id = ?').run(idDagangan);
 
-      tambahProgresMisi(interaction.user.id, 'beli');
+        // Saat transaksi pembelian sukses di rpg_select_beli:
+        tambahProgresMisi(interaction.user.id, 'beli');       // Pembeli dapat progres misi 'beli'
+        tambahProgresMisi(dagangan.penjual_id, 'terjual');    // Penjual dapat progres misi 'terjual'
 
-      return interaction.update(
-        buatTampilanPasar(
-          filterItem,
-          halaman,
-          `Berhasil membeli ${dagangan.jumlah}x ${dagangan.nama_item} seharga ${dagangan.harga} Koin.`
-        )
-      );
+
+           const infoPembeli = tambahExpKarakter(interaction.user.id, 15);
+        tambahExpKarakter(dagangan.penjual_id, 15);
+
+        const teksNaikLevel = infoPembeli?.naikLevel ? ` | Naik ke Lv.${infoPembeli.level}!` : '';
+        return interaction.update(
+            buatTampilanPasar(
+            filterItem,
+            halaman,
+            `Berhasil membeli ${dagangan.jumlah}x ${dagangan.nama_item} seharga ${dagangan.harga} Koin (+15 EXP${teksNaikLevel}).`
+            )
+        );
     } else if (interaction.customId === 'rpg_select_tarik') {
       const idDagangan = interaction.values[0];
       const dagangan = db
@@ -423,7 +431,6 @@ async function handlePasar(interaction, pilihan) {
       db.prepare('INSERT INTO pasar (penjual_id, nama_item, jumlah, harga) VALUES (?, ?, ?, ?)')
         .run(interaction.user.id, namaItemRapih, jumlah, harga);
 
-      tambahProgresMisi(interaction.user.id, 'jual');
 
       return interaction.update(
         buatTampilanJual(interaction.user.id, `Berhasil memajang ${jumlah}x ${namaItemRapih} seharga ${harga} Koin.`)

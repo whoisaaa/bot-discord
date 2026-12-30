@@ -139,8 +139,22 @@ async function handleKarakter(interaction, pilihan) {
       .prepare('SELECT nama_item, jumlah FROM inventori WHERE user_id = ? AND jumlah > 0')
       .all(interaction.user.id);
 
-    // Format daftar isi tas dengan garis kutipan rapi (> )
-        const teksInventori =
+    // Ambil data level profesi aktif dari tabel level_profesi
+    const dataJob = pemain.profesi
+      ? db
+          .prepare('SELECT level, exp FROM level_profesi WHERE user_id = ? AND profesi = ?')
+          .get(interaction.user.id, pemain.profesi)
+      : null;
+
+    const levelChar = pemain.level || 1;
+    const expChar = pemain.exp || 0;
+    const syaratExpChar = levelChar * 100;
+
+    const teksProfesiLengkap = pemain.profesi
+      ? `${formatProfesi(pemain.profesi)} *(Lv.${dataJob ? dataJob.level : 1} | ${dataJob ? dataJob.exp : 0}/${(dataJob ? dataJob.level : 1) * 100} EXP)*`
+      : 'Belum memilih';
+
+    const teksInventori =
       daftarItem.length > 0
         ? daftarItem.map((item) => `> ${formatItem(item.nama_item)} — **${item.jumlah} buah**`).join('\n')
         : '> *Tas masih kosong.*';
@@ -158,7 +172,8 @@ async function handleKarakter(interaction, pilihan) {
       })
       .setDescription(
         `**Profil**\n` +
-        `> **Profesi:** ${formatProfesi(pemain.profesi)}\n` +
+          `> **Level Karakter:** Lv.${levelChar} *(${expChar}/${syaratExpChar} EXP)*\n` +
+          `> **Profesi:** ${teksProfesiLengkap}\n` +
           `> **Saldo:** ${pemain.koin} Koin\n` +
           `> **Energi:** ${pemain.energi}/100\n` +
           `> **Alat Kerja:** ${statusAlatTeks}`
@@ -171,8 +186,8 @@ async function handleKarakter(interaction, pilihan) {
       .setFooter({ text: 'Energi pulih otomatis +2 setiap menit' });
 
     return interaction.reply({ embeds: [tasEmbed], ephemeral: true });
-
   }
+
 
 
   // --- LEADERBOARD ---
