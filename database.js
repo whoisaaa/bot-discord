@@ -101,6 +101,39 @@ db.exec(`
   )
 `);
 
+// Tabel khusus Peralatan Pemain (Mendukung banyak alat, multi-slot, & durability individual)
+db.exec(`
+  CREATE TABLE IF NOT EXISTS peralatan_pemain (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT NOT NULL,
+    nama_alat TEXT NOT NULL,
+    durability INTEGER NOT NULL,
+    max_durability INTEGER NOT NULL,
+    dipakai INTEGER DEFAULT 1
+  )
+`);
+
+// Tambah kolom durability di tabel pasar (untuk jual-beli peralatan)
+for (const sql of [
+  'ALTER TABLE pasar ADD COLUMN durability INTEGER DEFAULT NULL',
+  'ALTER TABLE pasar ADD COLUMN max_durability INTEGER DEFAULT NULL',
+]) {
+  try {
+    db.exec(sql);
+  } catch (e) {}
+}
+
+// Tambah kolom kondisi ('baru' / 'terpakai') agar alat bekas hasil repair tetap terbedakan
+for (const sql of [
+  "ALTER TABLE peralatan_pemain ADD COLUMN kondisi TEXT DEFAULT 'baru'",
+  "ALTER TABLE pasar ADD COLUMN kondisi TEXT DEFAULT NULL",
+]) {
+  try {
+    db.exec(sql);
+  } catch (e) {}
+}
+
+
 
 
 module.exports = db;

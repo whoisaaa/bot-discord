@@ -1,4 +1,12 @@
-const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+const {
+  EmbedBuilder,
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  StringSelectMenuBuilder,
+  StringSelectMenuOptionBuilder,
+} = require('discord.js');
+
 const db = require('../database');
 const { hitungRegenEnergi } = require('../utils/energi');
 const { temaWarna, formatItem, formatProfesi, kartuBelumDaftar } = require('../utils/emoji');
@@ -6,6 +14,7 @@ const { daftarMisi, tambahProgresMisi } = require('../utils/misi');
 const { GoogleGenAI } = require('@google/genai');
 const ai = new GoogleGenAI({});
 const { tambahExpKarakter, tambahExpProfesi } = require('../utils/level');
+const { katalogItem, konfigurasiProfesi } = require('../utils/katalog');
 
 const sedangBekerja = new Set();
 
@@ -40,6 +49,21 @@ async function jalankanKerja(interaction, isTombolUlang = false) {
       ? interaction.update({ content: null, embeds: [belumJobEmbed], components: [] })
       : interaction.reply({ embeds: [belumJobEmbed], ephemeral: true });
   }
+
+    if (dataPemain.profesi === 'penempa') {
+    const khususTempaEmbed = new EmbedBuilder()
+      .setColor(temaWarna.marun)
+      .setTitle('Profesi Khusus Tempa')
+      .setDescription(
+        'Sebagai **Penempa**, pekerjaanmu adalah menempa peralatan besi dari bahan mentah yang dibeli di pasar.\n\n' +
+          '> Pilih **Craft Alat** pada menu utama untuk membuka **Bengkel Tempa**.'
+      );
+
+    return isTombolUlang
+      ? interaction.update({ content: null, embeds: [khususTempaEmbed], components: [] })
+      : interaction.reply({ embeds: [khususTempaEmbed], ephemeral: true });
+  }
+
 
   const tombolKerjaLagi = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
@@ -109,9 +133,42 @@ async function jalankanKerja(interaction, isTombolUlang = false) {
       peternak: 'Kulit',
       pemburu: 'Daging',
     };
-    const itemDidapat = hasilProfesi[dataPemain.profesi];
-    const jumlahDidapat =
-      dataPemain.punya_alat === 1 ? Math.floor(Math.random() * 2) + 3 : Math.floor(Math.random() * 2) + 1;
+        const configJob = konfigurasiProfesi[dataPemain.profesi];
+    const itemDidapat = configJob.hasilKerja;
+
+    // 1. Cek peralatan milik pemain yang cocok dengan profesi saat ini
+    const semuaAlatUser = db
+      .prepare('SELECT id, nama_alat, durability, max_durability FROM peralatan_pemain WHERE user_id = ? AND dipakai = 1')
+      .all(interaction.user.id);
+
+    const alatCocok = semuaAlatUser.filter((a) => configJob.alatDiizinkan.includes(a.nama_alat));
+
+    // Pisahkan alat utama (alat hasil kerja tertinggi) dan alat ke-2 (misal Pisau Kulit Besi)
+    let alatUtama = null;
+    let alatKedua = null;
+
+    for (const alat of alatCocok) {
+      if (alat.nama_alat === 'Pisau Kulit Besi') {
+        alatKedua = alat;
+      } else if (!alatUtama || katalogItem[alat.nama_alat].tier > katalogItem[alatUtama.nama_alat].tier) {
+        alatUtama = alat;
+      }
+    }
+
+    // 2. Hitung jumlah item didapat berdasarkan alat utama
+    let jumlahDidapat = Math.floor(Math.random() * 2) + 1; // Default tangan kosong: 1-2 item
+    if (alatUtama) {
+      const [minH, maxH] = katalogItem[alatUtama.nama_alat].bonusHasil;
+      jumlahDidapat = Math.floor(Math.random() * (maxH - minH + 1)) + minH;
+    }
+
+    // Jika memakai alat ke-2 (Pisau Kulit Besi), dapat bonus ekstra Kulit!
+    let bonusKulit = 0;
+    if (alatKedua) {
+      const [minK, maxK] = katalogItem[alatKedua.nama_alat].bonusHasil;
+      bonusKulit = Math.floor(Math.random() * (maxK - minK + 1)) + minK;
+    }
+
     const sisaEnergi = dataPemain.energi - 20;
 
     // Jalankan timer 5 detik BERSAMAAN dengan pemanggilan Gemini AI (Promise.all)
@@ -119,7 +176,12 @@ async function jalankanKerja(interaction, isTombolUlang = false) {
 
     const ambilCeritaAi = async () => {
       try {
-        const promptCerita = `Buatkan 1 kalimat pendek (maksimal 20 kata) narasi roleplay game bertema Nusantara dalam bahasa Indonesia yang santai saat seorang ${dataPemain.profesi} ${dataPemain.punya_alat === 1 ? 'menggunakan alat kerjanya' : 'bekerja dengan tangan kosong'} dan berhasil mendapatkan ${jumlahDidapat} ${itemDidapat}. Langsung tulis kalimat ceritanya tanpa tanda kutip.`;
+        const keteranganAlatAi = alatUtama
+          ? `menggunakan ${alatUtama.nama_alat}`
+          : 'bekerja dengan tangan kosong';
+
+        const promptCerita = `Buatkan 1 kalimat pendek (maksimal 20 kata) narasi roleplay game bertema Nusantara dalam bahasa Indonesia yang santai saat seorang ${dataPemain.profesi} ${keteranganAlatAi} dan berhasil mendapatkan ${jumlahDidapat} ${itemDidapat}. Langsung tulis kalimat ceritanya tanpa tanda kutip.`;
+
         const response = await ai.models.generateContent({
           model: 'gemini-3.5-flash-lite',
           contents: promptCerita,
@@ -132,6 +194,32 @@ async function jalankanKerja(interaction, isTombolUlang = false) {
     };
 
     const [, ceritaKerja] = await Promise.all([tungguTimer, ambilCeritaAi()]);
+
+        // Simpan bonus Kulit jika memakai Pisau Kulit Besi
+    if (bonusKulit > 0) {
+      db.prepare(`
+        INSERT INTO inventori (user_id, nama_item, jumlah)
+        VALUES (?, 'Kulit', ?)
+        ON CONFLICT(user_id, nama_item) DO UPDATE SET jumlah = jumlah + excluded.jumlah
+      `).run(interaction.user.id, bonusKulit);
+    }
+
+    // Kurangi -1 Durability alat yang terpakai & laporkan statusnya
+    const laporanAlat = [];
+    for (const alatDipakai of [alatUtama, alatKedua].filter(Boolean)) {
+      const sisaDur = alatDipakai.durability - 1;
+      if (sisaDur <= 0) {
+        db.prepare('DELETE FROM peralatan_pemain WHERE id = ?').run(alatDipakai.id);
+        laporanAlat.push(`**${alatDipakai.nama_alat}** *(Hancur / Rusak Total!)*`);
+      } else {
+        db.prepare("UPDATE peralatan_pemain SET durability = ?, kondisi = 'terpakai' WHERE id = ?").run(sisaDur, alatDipakai.id);
+        laporanAlat.push(`${alatDipakai.nama_alat} *(Ketahanan: ${sisaDur}/${alatDipakai.max_durability})*`);
+      }
+    }
+
+    const teksAlatTerpakai = laporanAlat.length > 0 ? laporanAlat.join(', ') : 'Tangan Kosong';
+    const teksBonusKulit = bonusKulit > 0 ? ` + **${bonusKulit}x Kulit**` : '';
+
 
     // 5. Setelah 5 detik selesai, simpan perubahan ke database
     db.prepare('UPDATE pemain SET energi = ?, terakhir_kerja = ? WHERE user_id = ?')
@@ -163,7 +251,8 @@ async function jalankanKerja(interaction, isTombolUlang = false) {
       .setDescription(
         `> *"${ceritaKerja}"*\n\n` +
           '**Rincian Hasil**\n' +
-          `> **Diperoleh:** ${jumlahDidapat}x ${formatItem(itemDidapat)}\n` +
+          `> **Diperoleh:** ${jumlahDidapat}x ${formatItem(itemDidapat)}${teksBonusKulit}\n` +
+          `> **Alat Terpakai:** ${teksAlatTerpakai}\n` +
           `> **Sisa Energi:** ${sisaEnergi}/100\n` +
           `> **EXP Karakter:** Lv.${infoChar.level} *(${infoChar.exp}/${infoChar.syaratExp} EXP)*\n` +
           `> **EXP Profesi:** Lv.${infoJob.level} *(${infoJob.exp}/${infoJob.syaratExp} EXP)*${barisStatusLevel}`
@@ -197,7 +286,7 @@ function buatTampilanDaily(userId, pesanStatus = null) {
   let adaYangBisaDiklaim = false;
 
   // Kelompokkan tampilan misi per kategori agar rapi di HP maupun PC
-  const kategoriList = ['Kerja', 'Dagangan Terjual', 'Pembelian'];
+  const kategoriList = ['Aktivitas', 'Dagangan Terjual', 'Pembelian'];
   const blokKategori = kategoriList
     .map((namaKat) => {
       const barisMisi = daftarMisi
@@ -307,6 +396,101 @@ function buatTampilanEnergi(userId, pesanStatus = null) {
   };
 }
 
+function prosesRakitAlat(userId, namaAlat) {
+  const dataAlat = katalogItem[namaAlat];
+  if (!dataAlat || dataAlat.tipe !== 'alat') {
+    return { sukses: false, judul: 'Resep Tidak Ditemukan', deskripsi: 'Resep peralatan tidak ditemukan di katalog.' };
+  }
+
+  // 1. Jika menempa alat besi (khususPenempa), wajib punya minimal 15 Energi!
+  if (dataAlat.khususPenempa) {
+    const dataPemain = hitungRegenEnergi(userId);
+    if (!dataPemain || dataPemain.energi < 15) {
+      return {
+        sukses: false,
+        judul: 'Energi Tidak Mencukupi',
+        deskripsi:
+          `Menempa peralatan besi membutuhkan minimal **15 Energi** (energi saat ini: **${dataPemain ? dataPemain.energi : 0}/100**).\n\n` +
+          '> Pilih **Pulihkan Energi** pada menu utama untuk makan daging atau beristirahat.',
+      };
+    }
+  }
+
+  // 2. Cek batas maksimal 5 slot peralatan
+  const totalAlat = db.prepare('SELECT COUNT(*) AS total FROM peralatan_pemain WHERE user_id = ?').get(userId).total;
+  if (totalAlat >= 5) {
+    return {
+      sukses: false,
+      judul: 'Slot Peralatan Penuh (5/5)',
+      deskripsi:
+        'Kapasitas penyimpanan peralatanmu sudah penuh.\n\n' +
+        '> Buka **Cek Tas & Profil** untuk membuang peralatan lama terlebih dahulu.',
+    };
+  }
+
+  // 3. Cek kelengkapan bahan di tas
+  let bahanKurang = false;
+  const rincianBahan = dataAlat.resep.map((syarat) => {
+    const cekTas = db
+      .prepare('SELECT jumlah FROM inventori WHERE user_id = ? AND nama_item = ?')
+      .get(userId, syarat.item);
+    const punya = cekTas ? cekTas.jumlah : 0;
+
+    if (punya < syarat.jumlah) {
+      bahanKurang = true;
+      return `> ${formatItem(syarat.item)}: **${punya}/${syarat.jumlah}** *(Kurang ${syarat.jumlah - punya})*`;
+    }
+    return `> ${formatItem(syarat.item)}: **${punya}/${syarat.jumlah}** *(Cukup)*`;
+  });
+
+  if (bahanKurang) {
+    return {
+      sukses: false,
+      judul: `Bahan Belum Mencukupi — ${namaAlat}`,
+      deskripsi:
+        `Kamu membutuhkan bahan-bahan berikut untuk membuat **${namaAlat}**:\n\n` +
+        `${rincianBahan.join('\n')}\n\n` +
+        '> Beli kekurangan bahan di menu **Beli & Cari Barang**.',
+    };
+  }
+
+  // 4. Potong bahan dari tas
+  for (const syarat of dataAlat.resep) {
+    db.prepare('UPDATE inventori SET jumlah = jumlah - ? WHERE user_id = ? AND nama_item = ?')
+      .run(syarat.jumlah, userId, syarat.item);
+  }
+
+  // 5. Jika menempa alat besi: potong -15 Energi, tambah +25 EXP Profesi Penempa, & hitung progres misi!
+  let teksTambahanTempa = '';
+  if (dataAlat.khususPenempa) {
+    db.prepare('UPDATE pemain SET energi = energi - 15 WHERE user_id = ?').run(userId);
+    const infoJob = tambahExpProfesi(userId, 'penempa', 25);
+    tambahProgresMisi(userId, 'kerja');
+    teksTambahanTempa = `\n> **Energi Terpakai:** -15 Energi | **EXP Penempa:** Lv.${infoJob.level} *(${infoJob.exp}/${infoJob.syaratExp} EXP)*`;
+  }
+
+  // 6. Simpan peralatan baru ke tabel peralatan_pemain (dipakai = 0 / Tersimpan)
+  db.prepare(`
+    INSERT INTO peralatan_pemain (user_id, nama_alat, durability, max_durability, dipakai, kondisi)
+    VALUES (?, ?, ?, ?, 0, 'baru')
+  `).run(userId, namaAlat, dataAlat.maxDurability, dataAlat.maxDurability);
+
+  const infoLevel = tambahExpKarakter(userId, dataAlat.tier === 2 ? 60 : 40);
+  const infoNaik = infoLevel?.naikLevel
+    ? `\n> **Naik Level Karakter!** Sekarang **Lv.${infoLevel.level}** (+${infoLevel.totalBonusKoin} Koin)`
+    : '';
+
+  return {
+    sukses: true,
+    judul: 'Perakitan Peralatan Berhasil',
+    deskripsi:
+      `Berhasil membuat **${namaAlat}** *(Ketahanan: ${dataAlat.maxDurability}/${dataAlat.maxDurability})* (+${dataAlat.tier === 2 ? 60 : 40} EXP).${teksTambahanTempa}${infoNaik}\n\n` +
+      '> Peralatan tersimpan di tas (**[Disimpan]**). Pasang lewat **Cek Tas & Profil** jika ingin dipakai bekerja.',
+  };
+}
+
+
+
 
 
 async function handleAktivitas(interaction, pilihan) {
@@ -321,15 +505,8 @@ async function handleAktivitas(interaction, pilihan) {
   }
 
     // --- CRAFT ALAT ---
+    // --- CRAFT / TEMPA ALAT ---
   if (pilihan === 'craft') {
-    const resepAlat = {
-      penambang: { namaAlat: 'Beliung', bahan: [{ item: 'Kayu', jumlah: 2 }, { item: 'Daging', jumlah: 2 }] },
-      penebang: { namaAlat: 'Kapak', bahan: [{ item: 'Besi', jumlah: 2 }, { item: 'Tali Serat', jumlah: 2 }] },
-      petani: { namaAlat: 'Cangkul', bahan: [{ item: 'Besi', jumlah: 2 }, { item: 'Kayu', jumlah: 2 }] },
-      peternak: { namaAlat: 'Ember & Kandang', bahan: [{ item: 'Kayu', jumlah: 3 }, { item: 'Tali Serat', jumlah: 2 }] },
-      pemburu: { namaAlat: 'Busur & Panah', bahan: [{ item: 'Kayu', jumlah: 2 }, { item: 'Kulit', jumlah: 2 }, { item: 'Tali Serat', jumlah: 1 }] },
-    };
-
     const pemain = db.prepare('SELECT * FROM pemain WHERE user_id = ?').get(interaction.user.id);
     if (!pemain) {
       return interaction.reply({ ...kartuBelumDaftar(), ephemeral: true });
@@ -340,74 +517,88 @@ async function handleAktivitas(interaction, pilihan) {
         .setColor(temaWarna.marun)
         .setTitle('Profesi Belum Dipilih')
         .setDescription(
-          'Kamu belum memiliki profesi untuk membuat alat kerja.\n\n' +
-            '> Pilih **Pilih Job** pada menu utama untuk menentukan profesimu terlebih dahulu.'
+          'Kamu belum memiliki profesi untuk merakit peralatan.\n\n' +
+            '> Pilih **Pilih Job** pada menu utama terlebih dahulu.'
         );
-
       return interaction.reply({ embeds: [belumJobEmbed], ephemeral: true });
     }
 
-    const resep = resepAlat[pemain.profesi];
+    // JALUR KHUSUS PENEMPA: Tampilkan daftar semua alat besi yang bisa ditempa lewat dropdown
+        if (pemain.profesi === 'penempa') {
+      const daftarAlatBesi = Object.entries(katalogItem).filter(([, info]) => info.khususPenempa);
 
-    // 1. Jika alat sudah terpasang -> Kartu Emas
-    if (pemain.punya_alat === 1) {
-      const sudahPunyaEmbed = new EmbedBuilder()
-        .setColor(temaWarna.emas)
-        .setTitle('Alat Kerja Sudah Terpasang')
-        .setDescription(
-          `Kamu sudah memiliki **${resep.namaAlat}** untuk profesimu saat ini (${formatProfesi(pemain.profesi)}).\n\n` +
-            '> Hasil kerjamu sudah meningkat menjadi **3–4 item** per giliran.'
-        );
-
-      return interaction.reply({ embeds: [sudahPunyaEmbed], ephemeral: true });
-    }
-
-    // 2. Cek kelengkapan bahan & tampilkan status stok tiap bahan jika ada yang kurang
-    let bahanKurang = false;
-    const daftarCekBahan = resep.bahan.map((syarat) => {
-      const cekTas = db
-        .prepare('SELECT jumlah FROM inventori WHERE user_id = ? AND nama_item = ?')
-        .get(interaction.user.id, syarat.item);
-      const punya = cekTas ? cekTas.jumlah : 0;
-
-      if (punya < syarat.jumlah) {
-        bahanKurang = true;
-        return `• ${formatItem(syarat.item)}: **${punya} / ${syarat.jumlah}** *(Kurang ${syarat.jumlah - punya})*`;
+      // Ambil isi tas pemain saat ini untuk mengecek kecukupan bahan tiap alat
+      const isiTasUser = db
+        .prepare('SELECT nama_item, jumlah FROM inventori WHERE user_id = ?')
+        .all(interaction.user.id);
+      const stokMap = {};
+      for (const item of isiTasUser) {
+        stokMap[item.nama_item] = item.jumlah;
       }
-      return `• ${formatItem(syarat.item)}: **${punya} / ${syarat.jumlah}** *(Cukup)*`;
-    });
 
-    if (bahanKurang) {
-      const kurangBahanEmbed = new EmbedBuilder()
-        .setColor(temaWarna.marun)
-        .setTitle(`Bahan Belum Mencukupi — ${resep.namaAlat}`)
+      const teksResepPenempa = daftarAlatBesi
+        .map(([namaAlat, info]) => {
+          const syaratStr = info.resep.map((r) => `${r.jumlah}x ${r.item}`).join(', ');
+          const cukup = info.resep.every((r) => (stokMap[r.item] || 0) >= r.jumlah);
+          const statusBahan = cukup ? '**Bahan Tersedia**' : '*Bahan Tidak Tersedia*';
+
+          return `> **${namaAlat}** *(Ketahanan ${info.maxDurability})*\n> Bahan: ${syaratStr} | ${statusBahan}`;
+        })
+        .join('\n\n');
+
+
+      const bengkelEmbed = new EmbedBuilder()
+        .setColor(temaWarna.emas)
+        .setTitle('Bengkel Tempa — Khusus Penempa')
         .setDescription(
-          `Kamu membutuhkan bahan-bahan berikut untuk merakit **${resep.namaAlat}**:\n\n` +
-            `${daftarCekBahan.join('\n')}\n\n` +
-            '> Beli kekurangan bahan di menu **Beli & Cari Barang**.'
+          'Pilih peralatan tingkat besi yang ingin kamu tempa untuk dipakai atau dijual di pasar:\n\n' +
+            `${teksResepPenempa}`
         );
 
-      return interaction.reply({ embeds: [kurangBahanEmbed], ephemeral: true });
+      const menuTempa = new StringSelectMenuBuilder()
+        .setCustomId('rpg_select_tempa')
+        .setPlaceholder('Pilih peralatan yang ingin ditempa...')
+        .addOptions(
+          daftarAlatBesi.map(([namaAlat, info]) =>
+            new StringSelectMenuOptionBuilder()
+              .setLabel(`${namaAlat} (Ketahanan: ${info.maxDurability})`)
+              .setDescription(info.resep.map((r) => `${r.jumlah}x ${r.item}`).join(', '))
+              .setValue(namaAlat)
+          )
+        );
+
+      return interaction.reply({
+        embeds: [bengkelEmbed],
+        components: [new ActionRowBuilder().addComponents(menuTempa)],
+        ephemeral: true,
+      });
     }
 
-    // 3. Potong bahan & aktifkan status alat
-    for (const syarat of resep.bahan) {
-      db.prepare('UPDATE inventori SET jumlah = jumlah - ? WHERE user_id = ? AND nama_item = ?')
-        .run(syarat.jumlah, interaction.user.id, syarat.item);
-    }
+    // JALUR 5 PROFESI BIASA: Merakit alat dasar (Tier 1) milik profesinya
+    const configJob = konfigurasiProfesi[pemain.profesi];
+    const hasil = prosesRakitAlat(interaction.user.id, configJob.alatDasar);
 
-    db.prepare('UPDATE pemain SET punya_alat = 1 WHERE user_id = ?').run(interaction.user.id);
+    const craftEmbed = new EmbedBuilder()
+      .setColor(hasil.sukses ? temaWarna.emas : temaWarna.marun)
+      .setTitle(hasil.judul)
+      .setDescription(hasil.deskripsi);
 
-    const suksesCraftEmbed = new EmbedBuilder()
-      .setColor(temaWarna.emas)
-      .setTitle('Perakitan Alat Berhasil')
-      .setDescription(
-        `Selamat! Kamu telah berhasil merakit **${resep.namaAlat}** untuk profesi ${formatProfesi(pemain.profesi)}.\n\n` +
-          '> Hasil panen **Kerja** kini meningkat permanen menjadi **3–4 item** (selama profesi tidak diganti).'
-      );
-
-    return interaction.reply({ embeds: [suksesCraftEmbed], ephemeral: true });
+    return interaction.reply({ embeds: [craftEmbed], ephemeral: true });
   }
+
+  // --- MENANGANI DROPDOWN TEMPA KHUSUS PENEMPA ---
+  if (interaction.isStringSelectMenu() && interaction.customId === 'rpg_select_tempa') {
+    const namaAlatDipilih = interaction.values[0];
+    const hasil = prosesRakitAlat(interaction.user.id, namaAlatDipilih);
+
+    const hasilTempaEmbed = new EmbedBuilder()
+      .setColor(hasil.sukses ? temaWarna.emas : temaWarna.marun)
+      .setTitle(hasil.judul)
+      .setDescription(hasil.deskripsi);
+
+    return interaction.update({ content: null, embeds: [hasilTempaEmbed], components: [] });
+  }
+
 
 
   if (pilihan === 'energi') {

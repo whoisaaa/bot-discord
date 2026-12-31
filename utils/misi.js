@@ -15,6 +15,11 @@ const daftarMisi = [
   { kode: 'beli_1', kategori: 'Pembelian', nama: 'Beli Barang 1x', target: 1, hadiah: 40, exp: 20, tipe: 'beli' },
   { kode: 'beli_3', kategori: 'Pembelian', nama: 'Beli Barang 3x', target: 3, hadiah: 130, exp: 50, tipe: 'beli' },
   { kode: 'beli_5', kategori: 'Pembelian', nama: 'Beli Barang 5x', target: 5, hadiah: 250, exp: 90, tipe: 'beli' },
+
+  { kode: 'kerja_5', kategori: 'Aktivitas', nama: 'Tempa 5x', target: 5, hadiah: 50, exp: 25, tipe: 'kerja' },
+  { kode: 'kerja_10', kategori: 'Aktivitas', nama: 'Tempa 10x', target: 10, hadiah: 120, exp: 50, tipe: 'kerja' },
+  { kode: 'kerja_20', kategori: 'Aktivitas', nama: 'Tempa 20x', target: 20, hadiah: 300, exp: 100, tipe: 'kerja' },
+
 ];
 
 function tambahProgresMisi(userId, tipeAksi) {

@@ -12,22 +12,25 @@ const {
 const db = require('../database');
 const { temaWarna, formatItem, kartuBelumDaftar } = require('../utils/emoji');
 const { tambahProgresMisi } = require('../utils/misi');
-const { tambahExpKarakter, tambahExpProfesi } = require('../utils/level');
+const { tambahExpKarakter } = require('../utils/level');
 
 // Halaman 1: Tampilan Awal Pemilihan Kategori Pasar
 function buatTampilanKategoriPasar() {
-  const dataPerKategori = db
-    .prepare('SELECT nama_item, COUNT(*) AS jumlah_paket FROM pasar GROUP BY nama_item')
-    .all();
+  const semuaDagangan = db.prepare('SELECT nama_item, max_durability FROM pasar').all();
 
   const petaJumlah = {};
   let totalSemua = 0;
-  for (const row of dataPerKategori) {
-    petaJumlah[row.nama_item] = row.jumlah_paket;
-    totalSemua += row.jumlah_paket;
+
+  for (const row of semuaDagangan) {
+    totalSemua += 1;
+    if (row.max_durability !== null) {
+      petaJumlah['Peralatan'] = (petaJumlah['Peralatan'] || 0) + 1;
+    } else {
+      petaJumlah[row.nama_item] = (petaJumlah[row.nama_item] || 0) + 1;
+    }
   }
 
-  const daftarKategori = ['Besi', 'Kayu', 'Tali Serat', 'Kulit', 'Daging'];
+  const daftarKategori = ['Besi', 'Kayu', 'Tali Serat', 'Kulit', 'Daging', 'Peralatan'];
   const teksKategori = daftarKategori
     .map((nama) => `> **${formatItem(nama)}** — ${petaJumlah[nama] || 0} paket tersedia`)
     .join('\n');
@@ -69,28 +72,36 @@ function buatTampilanKategoriPasar() {
 function buatTampilanPasar(filterItem = 'semua', halaman = 1, pesanStatus = null) {
   const limit = 10;
 
-  const totalRow =
-    filterItem === 'semua'
-      ? db.prepare('SELECT COUNT(*) AS total FROM pasar').get()
-      : db.prepare('SELECT COUNT(*) AS total FROM pasar WHERE nama_item = ?').get(filterItem);
+  let totalRow;
+  if (filterItem === 'semua') {
+    totalRow = db.prepare('SELECT COUNT(*) AS total FROM pasar').get();
+  } else if (filterItem === 'Peralatan') {
+    totalRow = db.prepare('SELECT COUNT(*) AS total FROM pasar WHERE max_durability IS NOT NULL').get();
+  } else {
+    totalRow = db.prepare('SELECT COUNT(*) AS total FROM pasar WHERE nama_item = ? AND max_durability IS NULL').get(filterItem);
+  }
 
   const totalItem = totalRow.total;
   const totalHalaman = Math.max(1, Math.ceil(totalItem / limit));
   const halamanAman = Math.min(Math.max(1, halaman), totalHalaman);
   const offset = (halamanAman - 1) * limit;
 
-  const daftarDagangan =
-    filterItem === 'semua'
-      ? db
-          .prepare('SELECT id, penjual_id, nama_item, jumlah, harga FROM pasar ORDER BY harga ASC LIMIT ? OFFSET ?')
-          .all(limit, offset)
-      : db
-          .prepare(
-            'SELECT id, penjual_id, nama_item, jumlah, harga FROM pasar WHERE nama_item = ? ORDER BY harga ASC LIMIT ? OFFSET ?'
-          )
-          .all(filterItem, limit, offset);
+  let daftarDagangan;
+  if (filterItem === 'semua') {
+    daftarDagangan = db
+      .prepare('SELECT id, penjual_id, nama_item, jumlah, harga, max_durability FROM pasar ORDER BY harga ASC LIMIT ? OFFSET ?')
+      .all(limit, offset);
+  } else if (filterItem === 'Peralatan') {
+    daftarDagangan = db
+      .prepare('SELECT id, penjual_id, nama_item, jumlah, harga, max_durability FROM pasar WHERE max_durability IS NOT NULL ORDER BY harga ASC LIMIT ? OFFSET ?')
+      .all(limit, offset);
+  } else {
+    daftarDagangan = db
+      .prepare('SELECT id, penjual_id, nama_item, jumlah, harga, max_durability FROM pasar WHERE nama_item = ? AND max_durability IS NULL ORDER BY harga ASC LIMIT ? OFFSET ?')
+      .all(filterItem, limit, offset);
+  }
 
-  const daftarKategori = ['Besi', 'Kayu', 'Tali Serat', 'Kulit', 'Daging'];
+  const daftarKategori = ['Besi', 'Kayu', 'Tali Serat', 'Kulit', 'Daging', 'Peralatan'];
   const menuGantiKategori = new StringSelectMenuBuilder()
     .setCustomId('rpg_pasar_kategori')
     .setPlaceholder(`Kategori: ${filterItem === 'semua' ? 'Semua Barang' : filterItem}`)
@@ -125,10 +136,10 @@ function buatTampilanPasar(filterItem = 'semua', halaman = 1, pesanStatus = null
   }
 
   const teksPasar = daftarDagangan
-    .map(
-      (item, idx) =>
-        `> ${offset + idx + 1}. ${formatItem(item.nama_item)} (**${item.jumlah}x**) — **${item.harga} Koin**`
-    )
+    .map((item, idx) => {
+      const tagBaru = item.max_durability !== null ? ' *(Baru)*' : '';
+      return `> ${offset + idx + 1}. ${formatItem(item.nama_item)}${tagBaru} (**${item.jumlah}x**) — **${item.harga} Koin**`;
+    })
     .join('\n');
 
   const pasarEmbed = new EmbedBuilder()
@@ -147,12 +158,13 @@ function buatTampilanPasar(filterItem = 'semua', halaman = 1, pesanStatus = null
     .setCustomId(`rpg_select_beli:${filterItem}:${halamanAman}`)
     .setPlaceholder('Pilih barang yang ingin dibeli...')
     .addOptions(
-      daftarDagangan.map((item) =>
-        new StringSelectMenuOptionBuilder()
-          .setLabel(`${item.nama_item} (${item.jumlah}x) — ${item.harga} Koin`)
+      daftarDagangan.map((item) => {
+        const tagBaru = item.max_durability !== null ? ' [Baru]' : '';
+        return new StringSelectMenuOptionBuilder()
+          .setLabel(`${item.nama_item}${tagBaru} (${item.jumlah}x) — ${item.harga} Koin`)
           .setDescription('Klik untuk membeli paket barang ini')
-          .setValue(String(item.id))
-      )
+          .setValue(String(item.id));
+      })
     );
 
   const barisNavigasi = new ActionRowBuilder().addComponents(
@@ -181,15 +193,19 @@ function buatTampilanPasar(filterItem = 'semua', halaman = 1, pesanStatus = null
 
 // Halaman Etalase Jual & Tarik Dagangan
 function buatTampilanJual(userId, pesanStatus = null) {
+  const alatBaruSaya = db
+    .prepare("SELECT id, nama_alat, durability, max_durability, kondisi FROM peralatan_pemain WHERE user_id = ? AND kondisi = 'baru'")
+    .all(userId);
+
   const daftarItem = db
     .prepare('SELECT nama_item, jumlah FROM inventori WHERE user_id = ? AND jumlah > 0')
     .all(userId);
 
   const daganganSaya = db
-    .prepare('SELECT id, nama_item, jumlah, harga FROM pasar WHERE penjual_id = ?')
+    .prepare('SELECT id, nama_item, jumlah, harga, max_durability FROM pasar WHERE penjual_id = ?')
     .all(userId);
 
-  if (daftarItem.length === 0 && daganganSaya.length === 0) {
+  if (daftarItem.length === 0 && alatBaruSaya.length === 0 && daganganSaya.length === 0) {
     const kosongEmbed = new EmbedBuilder()
       .setColor(temaWarna.marun)
       .setTitle('Etalase Penjualan & Dagangan Aktif')
@@ -199,15 +215,18 @@ function buatTampilanJual(userId, pesanStatus = null) {
     return { content: null, embeds: [kosongEmbed], components: [] };
   }
 
-  const teksTas =
-    daftarItem.length > 0
-      ? daftarItem.map((item) => `> ${formatItem(item.nama_item)} — **${item.jumlah} buah**`).join('\n')
-      : '> *Tas kosong*';
+  const barisBahan = daftarItem.map((item) => `> ${formatItem(item.nama_item)} — **${item.jumlah} buah**`);
+  const barisAlat = alatBaruSaya.map((a) => `> **${a.nama_alat}** — **Baru** *(Ketahanan ${a.max_durability})*`);
+  const gabunganTas = [...barisBahan, ...barisAlat];
+  const teksTas = gabunganTas.length > 0 ? gabunganTas.join('\n') : '> *Tas siap jual kosong*';
 
   const teksDagangan =
     daganganSaya.length > 0
       ? daganganSaya
-          .map((d, idx) => `> ${idx + 1}. ${formatItem(d.nama_item)} (**${d.jumlah}x**) — **${d.harga} Koin**`)
+          .map((d, idx) => {
+            const tagBaru = d.max_durability !== null ? ' *(Baru)*' : '';
+            return `> ${idx + 1}. ${formatItem(d.nama_item)}${tagBaru} (**${d.jumlah}x**) — **${d.harga} Koin**`;
+          })
           .join('\n')
       : '> *Tidak ada barang yang sedang dijual*';
 
@@ -215,7 +234,7 @@ function buatTampilanJual(userId, pesanStatus = null) {
     .setColor(temaWarna.marun)
     .setTitle('Etalase Penjualan & Dagangan Aktif')
     .setDescription(
-      `**Isi Tas Kamu**\n${teksTas}\n\n` +
+      `**Isi Tas Siap Jual**\n${teksTas}\n\n` +
         `**Dagangan Aktif di Pasar**\n${teksDagangan}`
     );
 
@@ -225,18 +244,26 @@ function buatTampilanJual(userId, pesanStatus = null) {
 
   const barisKomponen = [];
 
-  if (daftarItem.length > 0) {
+  const opsiJual = [
+    ...daftarItem.map((item) =>
+      new StringSelectMenuOptionBuilder()
+        .setLabel(`${item.nama_item} (Stok: ${item.jumlah})`)
+        .setDescription('Atur jumlah & harga jual bahan baku')
+        .setValue(`bahan:${item.nama_item}`)
+    ),
+    ...alatBaruSaya.map((a) =>
+      new StringSelectMenuOptionBuilder()
+        .setLabel(`${a.nama_alat} — Baru (Ketahanan: ${a.max_durability})`)
+        .setDescription('Atur harga jual peralatan ini')
+        .setValue(`alat:${a.id}`)
+    ),
+  ];
+
+  if (opsiJual.length > 0) {
     const menuJual = new StringSelectMenuBuilder()
       .setCustomId('rpg_select_jual')
-      .setPlaceholder('Pilih barang di tas untuk dijual...')
-      .addOptions(
-        daftarItem.slice(0, 25).map((item) =>
-          new StringSelectMenuOptionBuilder()
-            .setLabel(`${item.nama_item} (Stok: ${item.jumlah})`)
-            .setDescription('Atur jumlah & harga jual')
-            .setValue(item.nama_item)
-        )
-      );
+      .setPlaceholder('Pilih barang atau peralatan untuk dijual...')
+      .addOptions(opsiJual.slice(0, 25));
     barisKomponen.push(new ActionRowBuilder().addComponents(menuJual));
   }
 
@@ -247,7 +274,7 @@ function buatTampilanJual(userId, pesanStatus = null) {
       .addOptions(
         daganganSaya.slice(0, 25).map((d) =>
           new StringSelectMenuOptionBuilder()
-            .setLabel(`${d.nama_item} (${d.jumlah}x) — ${d.harga} Koin`)
+            .setLabel(`${d.nama_item}${d.max_durability !== null ? ' (Baru)' : ''} (${d.jumlah}x) — ${d.harga} Koin`)
             .setDescription('Batalkan penjualan & kembalikan ke tas')
             .setValue(String(d.id))
         )
@@ -274,7 +301,7 @@ async function handlePasar(interaction, pilihan) {
     return interaction.reply({ ...buatTampilanKategoriPasar(), ephemeral: true });
   }
 
-  // Tombol Navigasi Halaman (Sebelumnya / Berikutnya)
+  // Tombol Navigasi Halaman
   if (interaction.isButton() && interaction.customId.startsWith('btn_rpg_pasar_page:')) {
     const [, filterItem, halamanStr] = interaction.customId.split(':');
     return interaction.update(buatTampilanPasar(filterItem, parseInt(halamanStr, 10)));
@@ -286,7 +313,36 @@ async function handlePasar(interaction, pilihan) {
       const kategoriDipilih = interaction.values[0];
       return interaction.update(buatTampilanPasar(kategoriDipilih, 1));
     } else if (interaction.customId === 'rpg_select_jual') {
-      const namaItemDipilih = interaction.values[0];
+      const pilihanJual = interaction.values[0];
+
+      // 1. Jika yang dipilih adalah Peralatan Baru ('alat:ID')
+      if (pilihanJual.startsWith('alat:')) {
+        const idAlat = pilihanJual.split(':')[1];
+        const alat = db
+          .prepare("SELECT id, nama_alat, max_durability FROM peralatan_pemain WHERE id = ? AND user_id = ? AND kondisi = 'baru'")
+          .get(idAlat, interaction.user.id);
+
+        if (!alat) {
+          return interaction.update(buatTampilanJual(interaction.user.id, 'Peralatan tidak ditemukan atau sudah terpakai.'));
+        }
+
+        const modalJualAlat = new ModalBuilder()
+          .setCustomId(`modal_rpg_jual_alat:${alat.id}`)
+          .setTitle(`Jual ${alat.nama_alat} (Baru)`);
+
+        const inputHargaAlat = new TextInputBuilder()
+          .setCustomId('jual_harga_alat')
+          .setLabel('Harga Jual Peralatan (dalam Koin)')
+          .setPlaceholder('Contoh: 120')
+          .setStyle(TextInputStyle.Short)
+          .setRequired(true);
+
+        modalJualAlat.addComponents(new ActionRowBuilder().addComponents(inputHargaAlat));
+        return await interaction.showModal(modalJualAlat);
+      }
+
+      // 2. Jika yang dipilih adalah Bahan Baku ('bahan:NamaItem')
+      const namaItemDipilih = pilihanJual.startsWith('bahan:') ? pilihanJual.split(':')[1] : pilihanJual;
       const stok = db
         .prepare('SELECT jumlah FROM inventori WHERE user_id = ? AND nama_item = ?')
         .get(interaction.user.id, namaItemDipilih);
@@ -351,32 +407,56 @@ async function handlePasar(interaction, pilihan) {
           )
         );
       }
+         if (dagangan.max_durability !== null) {
+          db.prepare(`
+            INSERT INTO peralatan_pemain (user_id, nama_alat, durability, max_durability, dipakai, kondisi)
+            VALUES (?, ?, ?, ?, 0, 'baru')
+          `).run(interaction.user.id, dagangan.nama_item, dagangan.durability, dagangan.max_durability);
+        
+
+
+        if (totalAlatPembeli >= 5) {
+          return interaction.update(
+            buatTampilanPasar(filterItem, halaman, 'Slot peralatanmu penuh (5/5). Buang peralatan lama di Tas terlebih dahulu.')
+          );
+        }
+      }
+      // ... (saat INSERT ke peralatan_pemain, isi dipakai dengan 0) ...
+
 
       db.prepare('UPDATE pemain SET koin = koin - ? WHERE user_id = ?').run(dagangan.harga, interaction.user.id);
       db.prepare('UPDATE pemain SET koin = koin + ? WHERE user_id = ?').run(dagangan.harga, dagangan.penjual_id);
-      db.prepare(`
-        INSERT INTO inventori (user_id, nama_item, jumlah)
-        VALUES (?, ?, ?)
-        ON CONFLICT(user_id, nama_item) DO UPDATE SET jumlah = jumlah + excluded.jumlah
-      `).run(interaction.user.id, dagangan.nama_item, dagangan.jumlah);
+
+      // Cek apakah yang dibeli adalah Peralatan Baru atau Bahan Baku
+      if (dagangan.max_durability !== null) {
+        db.prepare(`
+          INSERT INTO peralatan_pemain (user_id, nama_alat, durability, max_durability, dipakai, kondisi)
+          VALUES (?, ?, ?, ?, 1, 'baru')
+        `).run(interaction.user.id, dagangan.nama_item, dagangan.durability, dagangan.max_durability);
+      } else {
+        db.prepare(`
+          INSERT INTO inventori (user_id, nama_item, jumlah)
+          VALUES (?, ?, ?)
+          ON CONFLICT(user_id, nama_item) DO UPDATE SET jumlah = jumlah + excluded.jumlah
+        `).run(interaction.user.id, dagangan.nama_item, dagangan.jumlah);
+      }
+
       db.prepare('DELETE FROM pasar WHERE id = ?').run(idDagangan);
 
-        // Saat transaksi pembelian sukses di rpg_select_beli:
-        tambahProgresMisi(interaction.user.id, 'beli');       // Pembeli dapat progres misi 'beli'
-        tambahProgresMisi(dagangan.penjual_id, 'terjual');    // Penjual dapat progres misi 'terjual'
+      tambahProgresMisi(interaction.user.id, 'beli');
+      tambahProgresMisi(dagangan.penjual_id, 'terjual');
 
+      const infoPembeli = tambahExpKarakter(interaction.user.id, 15);
+      tambahExpKarakter(dagangan.penjual_id, 15);
 
-           const infoPembeli = tambahExpKarakter(interaction.user.id, 15);
-        tambahExpKarakter(dagangan.penjual_id, 15);
-
-        const teksNaikLevel = infoPembeli?.naikLevel ? ` | Naik ke Lv.${infoPembeli.level}!` : '';
-        return interaction.update(
-            buatTampilanPasar(
-            filterItem,
-            halaman,
-            `Berhasil membeli ${dagangan.jumlah}x ${dagangan.nama_item} seharga ${dagangan.harga} Koin (+15 EXP${teksNaikLevel}).`
-            )
-        );
+      const teksNaikLevel = infoPembeli?.naikLevel ? ` | Naik ke Lv.${infoPembeli.level}!` : '';
+      return interaction.update(
+        buatTampilanPasar(
+          filterItem,
+          halaman,
+          `Berhasil membeli ${dagangan.jumlah}x ${dagangan.nama_item} seharga ${dagangan.harga} Koin (+15 EXP${teksNaikLevel}).`
+        )
+      );
     } else if (interaction.customId === 'rpg_select_tarik') {
       const idDagangan = interaction.values[0];
       const dagangan = db
@@ -389,11 +469,19 @@ async function handlePasar(interaction, pilihan) {
         );
       }
 
-      db.prepare(`
-        INSERT INTO inventori (user_id, nama_item, jumlah)
-        VALUES (?, ?, ?)
-        ON CONFLICT(user_id, nama_item) DO UPDATE SET jumlah = jumlah + excluded.jumlah
-      `).run(interaction.user.id, dagangan.nama_item, dagangan.jumlah);
+      // Kembalikan ke tabel peralatan_pemain jika alat, atau inventori jika bahan baku
+      if (dagangan.max_durability !== null) {
+     db.prepare(`
+       INSERT INTO peralatan_pemain (user_id, nama_alat, durability, max_durability, dipakai, kondisi)
+       VALUES (?, ?, ?, ?, 0, 'baru')
+     `).run(interaction.user.id, dagangan.nama_item, dagangan.durability, dagangan.max_durability);
+      } else {
+        db.prepare(`
+          INSERT INTO inventori (user_id, nama_item, jumlah)
+          VALUES (?, ?, ?)
+          ON CONFLICT(user_id, nama_item) DO UPDATE SET jumlah = jumlah + excluded.jumlah
+        `).run(interaction.user.id, dagangan.nama_item, dagangan.jumlah);
+      }
 
       db.prepare('DELETE FROM pasar WHERE id = ?').run(idDagangan);
 
@@ -405,6 +493,35 @@ async function handlePasar(interaction, pilihan) {
 
   // Menangani Submit Formulir Jual
   else if (interaction.isModalSubmit()) {
+    // A. Submit Jual Peralatan Baru
+    if (interaction.customId.startsWith('modal_rpg_jual_alat:')) {
+      const idAlat = interaction.customId.split(':')[1];
+      const harga = parseInt(interaction.fields.getTextInputValue('jual_harga_alat').trim(), 10);
+
+      if (isNaN(harga) || harga <= 0) {
+        return interaction.update(buatTampilanJual(interaction.user.id, 'Harga jual harus angka minimal 1 Koin.'));
+      }
+
+      const alat = db
+        .prepare("SELECT id, nama_alat, durability, max_durability FROM peralatan_pemain WHERE id = ? AND user_id = ? AND kondisi = 'baru'")
+        .get(idAlat, interaction.user.id);
+
+      if (!alat) {
+        return interaction.update(buatTampilanJual(interaction.user.id, 'Peralatan tidak tersedia atau sudah terpakai.'));
+      }
+
+      db.prepare('DELETE FROM peralatan_pemain WHERE id = ?').run(alat.id);
+      db.prepare(`
+        INSERT INTO pasar (penjual_id, nama_item, jumlah, harga, durability, max_durability, kondisi)
+        VALUES (?, ?, 1, ?, ?, ?, 'baru')
+      `).run(interaction.user.id, alat.nama_alat, harga, alat.durability, alat.max_durability);
+
+      return interaction.update(
+        buatTampilanJual(interaction.user.id, `Berhasil memajang ${alat.nama_alat} (Baru) seharga ${harga} Koin.`)
+      );
+    }
+
+    // B. Submit Jual Bahan Baku
     if (interaction.customId.startsWith('modal_rpg_jual:')) {
       const namaItemRapih = interaction.customId.split(':')[1];
       const jumlah = parseInt(interaction.fields.getTextInputValue('jual_jumlah').trim(), 10);
@@ -430,7 +547,6 @@ async function handlePasar(interaction, pilihan) {
 
       db.prepare('INSERT INTO pasar (penjual_id, nama_item, jumlah, harga) VALUES (?, ?, ?, ?)')
         .run(interaction.user.id, namaItemRapih, jumlah, harga);
-
 
       return interaction.update(
         buatTampilanJual(interaction.user.id, `Berhasil memajang ${jumlah}x ${namaItemRapih} seharga ${harga} Koin.`)

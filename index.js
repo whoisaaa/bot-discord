@@ -12,10 +12,10 @@ const client = new Client({
   ],
 });
 
-// Membuat wadah daftar perintah menggunakan Map bawaan JavaScript
+
 client.commands = new Map();
 
-// Membaca semua file berakhiran .js di dalam folder 'commands'
+
 const commandsPath = path.join(__dirname, 'commands');
 const commandFiles = fs.readdirSync(commandsPath).filter(file => file.endsWith('.js'));
 
