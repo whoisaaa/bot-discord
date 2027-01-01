@@ -42,17 +42,18 @@ function buatTampilanTas(user, pesanStatus = null) {
       ? daftarItem.map((item) => `> ${formatItem(item.nama_item)} — **${item.jumlah} buah**`).join('\n')
       : '> *Tas masih kosong.*';
 
-  const teksPeralatan =
+    const teksPeralatan =
     daftarAlat.length > 0
       ? daftarAlat
           .map((a) => {
             const statusKetahanan =
               a.kondisi === 'baru' ? '**Baru**' : `Ketahanan: **${a.durability}/${a.max_durability}**`;
             const statusPakai = a.dipakai === 1 ? ' **[Dipakai]**' : ' *(Disimpan)*';
-            return `> **${a.nama_alat}** — ${statusKetahanan}${statusPakai}`;
+            return `> ${formatItem(a.nama_alat)} — ${statusKetahanan}${statusPakai}`;
           })
           .join('\n')
       : '> *Belum memiliki peralatan.*';
+
 
   const tasEmbed = new EmbedBuilder()
     .setColor(temaWarna.emas)
@@ -195,17 +196,19 @@ async function handleKarakter(interaction, pilihan) {
         inline: false,
       });
 
-    const menuJob = new StringSelectMenuBuilder()
+      const menuJob = new StringSelectMenuBuilder()
       .setCustomId('rpg_menu_pilih_profesi')
       .setPlaceholder('Pilih profesi harianmu...')
       .addOptions(
-        new StringSelectMenuOptionBuilder().setLabel('Penambang').setEmoji('⛏️').setDescription('Menghasilkan Besi').setValue('penambang'),
-        new StringSelectMenuOptionBuilder().setLabel('Penebang Kayu').setEmoji('🪓').setDescription('Menghasilkan Kayu').setValue('penebang'),
-        new StringSelectMenuOptionBuilder().setLabel('Petani').setEmoji('🌾').setDescription('Menghasilkan Tali Serat').setValue('petani'),
-        new StringSelectMenuOptionBuilder().setLabel('Peternak').setEmoji('🐄').setDescription('Menghasilkan Kulit').setValue('peternak'),
-        new StringSelectMenuOptionBuilder().setLabel('Pemburu').setEmoji('🏹').setDescription('Menghasilkan Daging').setValue('pemburu'),
-        new StringSelectMenuOptionBuilder().setLabel('Penempa').setEmoji('🔨').setDescription('Menempa peralatan besi berketahanan tinggi untuk dijual').setValue('penempa')
+        new StringSelectMenuOptionBuilder().setLabel('Penambang').setEmoji('1588657387420778757').setDescription('Menghasilkan Besi').setValue('penambang'),
+        new StringSelectMenuOptionBuilder().setLabel('Penebang Kayu').setEmoji('1588657377652248637').setDescription('Menghasilkan Kayu').setValue('penebang'),
+        new StringSelectMenuOptionBuilder().setLabel('Petani').setEmoji('1588657382529966130').setDescription('Menghasilkan Tali Serat').setValue('petani'),
+        new StringSelectMenuOptionBuilder().setLabel('Peternak').setEmoji('1588657385021382696').setDescription('Menghasilkan Kulit').setValue('peternak'),
+        new StringSelectMenuOptionBuilder().setLabel('Pemburu').setEmoji('1588657375311564910').setDescription('Menghasilkan Daging').setValue('pemburu'),
+        new StringSelectMenuOptionBuilder().setLabel('Penempa').setEmoji('1588657380114042932').setDescription('Menempa peralatan besi berketahanan tinggi untuk dijual').setValue('penempa')
       );
+
+
 
     return interaction.reply({
       embeds: [pilihJobEmbed],

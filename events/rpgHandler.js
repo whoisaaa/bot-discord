@@ -14,7 +14,7 @@ async function handleRpgInteraction(interaction) {
     interaction.message.edit(buatPanelUtama(interaction.client)).catch(() => {});
   }
 
-    // 1. Rute Karakter
+  // 1. Rute Karakter
   if (
     ['daftar', 'pilihjob', 'tas', 'leaderboard'].includes(pilihan) ||
     ['rpg_menu_pilih_profesi', 'rpg_tas_toggle_alat', 'rpg_tas_hapus_item'].includes(interaction.customId) ||
@@ -23,24 +23,23 @@ async function handleRpgInteraction(interaction) {
     return await handleKarakter(interaction, pilihan);
   }
 
-
-
-    // 2. Rute Aktivitas
+  // 2. Rute Aktivitas
   if (
     ['kerja', 'craft', 'energi', 'daily'].includes(pilihan) ||
     [
       'btn_rpg_kerja_lagi',
+      'btn_rpg_mulai_kerja',
       'btn_rpg_makan_daging',
       'btn_rpg_istirahat',
       'btn_rpg_klaim_daily',
       'btn_rpg_klaim_semua_misi',
     ].includes(interaction.customId) ||
-    interaction.customId === 'rpg_select_tempa'
+    ['rpg_select_tempa', 'rpg_kerja_pilih_alat'].includes(interaction.customId)
   ) {
     return await handleAktivitas(interaction, pilihan);
   }
 
-    // 3. Rute Pasar
+  // 3. Rute Pasar
   if (
     ['jual', 'beli'].includes(pilihan) ||
     ['rpg_select_jual', 'rpg_select_tarik', 'rpg_pasar_kategori'].includes(interaction.customId) ||
@@ -52,7 +51,6 @@ async function handleRpgInteraction(interaction) {
   ) {
     return await handlePasar(interaction, pilihan);
   }
-
 }
 
 module.exports = { handleRpgInteraction };
