@@ -1,15 +1,49 @@
-# Bot Discord Multifungsi & Sistem Verifikasi OTP
+# NusaNiaga — Bot Game Ekonomi & Perdagangan Discord
 
-Bot Discord berbasis **Node.js** yang dibangun dengan arsitektur modular (*Command Handler*), dilengkapi integrasi API publik, penyimpanan data permanen menggunakan **SQLite**, serta sistem verifikasi akun menggunakan **OTP Email**.
+**NusaNiaga** adalah bot simulasi ekonomi berbasis pemain (*player-driven economy*) di Discord yang dibangun dengan Node.js, Discord.js, SQLite, dan integrasi Google Gemini AI. Tidak ada toko sistem (NPC)—seluruh bahan baku dan peralatan di pasar murni dihasilkan, ditempa, dan diperdagangkan oleh sesama pemain.
+
+---
 
 ## Fitur Utama
-- **Sistem Verifikasi OTP Interaktif:** Menggunakan komponen UI Discord (*Embed, Button, & Modal*) yang terhubung dengan **Nodemailer** (SMTP Gmail) dan batas waktu kedaluwarsa 5 menit.
-- **Manajemen Catatan Pribadi (CRUD SQLite):** Menyimpan (`!catat`), melihat (`!lihatcatatan`), dan menghapus catatan tugas (`!hapuscatatan`) secara persisten.
-- **Informasi Gempa Real-Time:** Mengambil data gempabumi terkini beserta *Shakemap* langsung dari API terbuka BMKG (`!gempa`).
-- **Utilitas & Mini-Game:** Kalkulator dasar (`!hitung`), batu-gunting-kertas (`!suit`), lempar dadu (`!dadu`), acak angka (`!roll`), dan lainnya.
+
+* **Ekosistem 6 Profesi Saling Bergantung**
+  Setiap pemain memilih **1 profesi per hari** (*Penambang*, *Penebang Kayu*, *Petani*, *Peternak*, *Pemburu*, dan *Penempa*). Setiap profesi menghasilkan sumber daya berbeda yang dibutuhkan oleh profesi lainnya.
+* **Sistem Ketahanan Peralatan (*Durability*) & Bengkel Tempa**
+  Peralatan memiliki tingkat ketahanan individual (*Baru* vs *Terpakai*), dukungan multi-slot peralatan, serta profesi **Penempa (*Blacksmith*)** khusus untuk menempa peralatan tingkat besi.
+* **Papan Pasar Berbasis Pemain (*Player-Driven Market*)**
+  Harga jual bebas ditentukan oleh pemain, otomatis diurutkan dari harga paling murah, dilengkapi filter kategori (*Bahan Baku* & *Peralatan*), serta sistem paginasi 10 item per halaman.
+* **Narasi Kerja Otomatis dengan Google Gemini AI**
+  Setiap aktivitas bekerja menghasilkan narasi *roleplay* singkat yang dinamis dengan durasi kerja dan *cooldown* yang seimbang.
+* **Sistem Level Karakter, Level Profesi, & Misi Harian Bertingkat**
+  Kenaikan level karakter dan profesi dari setiap aktivitas, regenerasi energi otomatis, pemulihan energi (*Makan Daging* & *Penginapan*), serta 9 misi harian dalam 3 kategori.
+* **Asisten Tanya Jawab AI (`!tanya`)**
+  Perintah diskusi langsung dengan Google Gemini AI di dalam server Discord.
+
+---
+
+## Daftar Perintah
+
+| Perintah | Deskripsi |
+| :--- | :--- |
+| `!setupgame` | Menampilkan panel menu interaktif utama permainan **NusaNiaga**. |
+| `!help` | Menampilkan panduan singkat dan daftar perintah yang tersedia. |
+| `!tanya <pertanyaan>` | Bertanya langsung kepada asisten AI Google Gemini. |
+| `!halo` | Mengecek status respons dan koneksi bot. |
+
+---
 
 ## Teknologi yang Digunakan
-- [Node.js](https://nodejs.org) (Runtime JavaScript)
-- [Discord.js](https://js.org) (Library API Discord v14)
-- `node:sqlite` (Database Relasional Lokal)
-- [Nodemailer](https://nodemailer.com) (Pengiriman Email OTP)
+
+* **Runtime:** Node.js (v22+) dengan modul bawaan `node:sqlite`
+* **Library Discord:** `discord.js` (v14)
+* **Integrasi AI:** `@google/genai` (`gemini-3.5-flash-lite`)
+* **Manajemen Environment:** `dotenv`
+
+---
+
+## Instalasi & Menjalankan Secara Lokal
+
+1. **Kloning repositori ini:**
+   ```bash
+   git clone https://github.com
+   cd bot-discord
