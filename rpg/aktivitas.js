@@ -143,35 +143,39 @@ async function jalankanKerja(interaction) {
     return interaction.reply({ embeds: [khususTempaEmbed], ephemeral: true });
   }
 
-    // Cek Cooldown (30 detik)
+  // Cek Cooldown (30 detik) -> Tahan tombol di kartu V2 yang sama
   const jedaWaktu = 30000;
-  const selisih = Date.now() - dataPemain.terakhir_kerja;
+  const selisih = Date.now() - (dataPemain.terakhir_kerja || 0);
   if (selisih < jedaWaktu) {
     const sisaDetik = Math.ceil((jedaWaktu - selisih) / 1000);
-    return interaction.update(
-      buatKartuKerjaUtama(interaction.user.id, {
-        pesanStatus: `Masih kelelahan! Tunggu ${sisaDetik} detik lagi sebelum bekerja kembali.`,
-      })
-    );
+    const kartuTahan = buatKartuKerjaUtama(interaction.user.id, { sisaCooldown: sisaDetik });
+    return interaction.update({
+      components: kartuTahan.components,
+      flags: kartuTahan.flags,
+    });
   }
 
   // Cek Kecukupan Energi
   if (dataPemain.energi < 20) {
-    return interaction.update(
-      buatKartuKerjaUtama(interaction.user.id, {
-        pesanStatus: `Energi tidak mencukupi (${dataPemain.energi}/100). Pulihkan energi terlebih dahulu!`,
-      })
-    );
+    const kartuKurangEnergi = buatKartuKerjaUtama(interaction.user.id, {
+      pesanStatus: `Energi tidak mencukupi (${dataPemain.energi}/100). Pulihkan energi terlebih dahulu!`,
+    });
+    return interaction.update({
+      components: kartuKurangEnergi.components,
+      flags: kartuKurangEnergi.flags,
+    });
   }
-
 
   sedangBekerja.add(interaction.user.id);
 
   try {
     const durasiKerjaDetik = 5;
 
-    // Ubah status di dalam kartu yang sama menjadi "Sedang Bekerja..."
-    await interaction.update(buatKartuKerjaUtama(interaction.user.id, { mode: 'proses' }));
+    // 1. Ubah gambar ke kerja.gif & tampilkan status "Sedang Bekerja..."
+    await interaction.update({
+      ...buatKartuKerjaUtama(interaction.user.id, { mode: 'proses' }),
+      attachments: [],
+    });
 
     const configJob = konfigurasiProfesi[dataPemain.profesi];
     const itemDidapat = configJob.hasilKerja;
@@ -238,19 +242,16 @@ async function jalankanKerja(interaction) {
       `).run(interaction.user.id, bonusKulit);
     }
 
-    const laporanAlat = [];
     for (const alatDipakai of [alatUtama, alatKedua].filter(Boolean)) {
       const sisaDur = alatDipakai.durability - 1;
       if (sisaDur <= 0) {
         db.prepare('DELETE FROM peralatan_pemain WHERE id = ?').run(alatDipakai.id);
-        laporanAlat.push(`**${alatDipakai.nama_alat}** *(Hancur / Rusak Total!)*`);
       } else {
-        db.prepare("UPDATE peralatan_pemain SET durability = ?, kondisi = 'terpakai' WHERE id = ?").run(sisaDur, alatDipakai.id);
-        laporanAlat.push(`${alatDipakai.nama_alat} *(Ketahanan: ${sisaDur}/${alatDipakai.max_durability})*`);
+        db.prepare("UPDATE peralatan_pemain SET durability = ?, kondisi = 'terpakai' WHERE id = ?")
+          .run(sisaDur, alatDipakai.id);
       }
     }
 
-    const teksAlatTerpakai = laporanAlat.length > 0 ? laporanAlat.join(', ') : 'Tangan Kosong';
     const teksBonusKulit = bonusKulit > 0 ? ` + **${bonusKulit}x Kulit**` : '';
 
     db.prepare('UPDATE pemain SET energi = ?, terakhir_kerja = ? WHERE user_id = ?')
@@ -281,15 +282,30 @@ async function jalankanKerja(interaction) {
       `> **Diperoleh:** ${jumlahDidapat}x ${formatItem(itemDidapat)}${teksBonusKulit}\n` +
       `> **Sisa Energi:** \`${sisaEnergi}/100\`${barisStatusLevel}`;
 
-
-
-    // Perbarui bagian keterangan bawah pada kartu yang sama!
-    return await interaction.editReply(
-      buatKartuKerjaUtama(interaction.user.id, {
+    // 2. Ganti gambar ke Selesai<Profesi>.jpg & tahan tombol selama 30 detik
+    await interaction.editReply({
+      ...buatKartuKerjaUtama(interaction.user.id, {
         mode: 'selesai',
         laporanKerja: teksLaporan,
-      })
-    );
+        sisaCooldown: 30,
+      }),
+      attachments: [],
+    });
+
+    // 3. Setelah 30 detik selesai, otomatis aktifkan kembali tombol "Kerja Lagi (-20 Energi)"
+    setTimeout(() => {
+      const kartuBukaTombol = buatKartuKerjaUtama(interaction.user.id, {
+        mode: 'selesai',
+        laporanKerja: teksLaporan,
+        sisaCooldown: 0,
+      });
+      interaction
+        .editReply({
+          components: kartuBukaTombol.components,
+          flags: kartuBukaTombol.flags,
+        })
+        .catch(() => {});
+    }, 30300);
   } finally {
     sedangBekerja.delete(interaction.user.id);
   }
@@ -414,7 +430,29 @@ function buatTampilanDaily(userId, pesanStatus = null) {
 async function handleAktivitas(interaction, pilihan) {
   // 1. Tampilkan Kartu Area Kerja (Components V2)
   if (pilihan === 'kerja') {
-    return interaction.reply(buatKartuKerjaUtama(interaction.user.id));
+    const dataPemain = hitungRegenEnergi(interaction.user.id);
+    const sisaCooldown = dataPemain
+      ? Math.max(0, Math.ceil((30000 - (Date.now() - (dataPemain.terakhir_kerja || 0))) / 1000))
+      : 0;
+
+    await interaction.reply(buatKartuKerjaUtama(interaction.user.id, { sisaCooldown }));
+
+    // Jika dibuka di tengah masa cooldown, pasang timer otomatis untuk membuka tombol di kartu baru ini
+    if (sisaCooldown > 0) {
+      setTimeout(() => {
+        const kartuTerbuka = buatKartuKerjaUtama(interaction.user.id, {
+          mode: 'siap',
+          sisaCooldown: 0,
+        });
+        interaction
+          .editReply({
+            components: kartuTerbuka.components,
+            flags: kartuTerbuka.flags,
+          })
+          .catch(() => {});
+      }, sisaCooldown * 1000 + 300);
+    }
+    return;
   }
 
   // 2. Ganti Alat langsung di Kartu Area Kerja V2
@@ -434,7 +472,11 @@ async function handleAktivitas(interaction, pilihan) {
         ? 'Mode diubah ke Tangan Kosong.'
         : 'Peralatan kerja berhasil dipasang.';
 
-    return interaction.update(buatKartuKerjaUtama(interaction.user.id, { pesanStatus: pesan }));
+    const kartuAlatBaru = buatKartuKerjaUtama(interaction.user.id, { pesanStatus: pesan });
+    return interaction.update({
+      components: kartuAlatBaru.components,
+      flags: kartuAlatBaru.flags,
+    });
   }
 
   // 3. Mulai Bekerja / Kerja Lagi
@@ -477,7 +519,7 @@ async function handleAktivitas(interaction, pilihan) {
           const cukup = info.resep.every((r) => (stokMap[r.item] || 0) >= r.jumlah);
           const statusBahan = cukup ? '**Bahan Tersedia**' : '*Bahan Tidak Tersedia*';
 
-          return `> **${namaAlat}** *(Ketahanan ${info.maxDurability})*\n> Bahan: ${syaratStr} | ${statusBahan}`;
+          return `> ${formatItem(namaAlat)} *(Ketahanan ${info.maxDurability})*\n> Bahan: ${syaratStr} | ${statusBahan}`;
         })
         .join('\n\n');
 

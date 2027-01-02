@@ -23,32 +23,42 @@ const infoAreaProfesi = {
   penambang: {
     area: 'Area: Tambang Nusa',
     deskripsi: 'Terowongan batu alam yang kaya akan urat logam dan mineral berharga.',
-    fileGambar: 'kerja.png',
+    gambarSiap: 'kerja.png',
+    gambarProses: 'kerja.gif',
+    gambarSelesai: 'SelesaiPenambang.jpg',
   },
   penebang: {
     area: 'Area: Rimba Kayu Jati',
     deskripsi: 'Hutan lebat dengan pepohonan tinggi yang siap ditebang menjadi kayu bangunan.',
-    fileGambar: 'kerja.png',
+    gambarSiap: 'kerja.png',
+    gambarProses: 'kerja.gif',
+    gambarSelesai: 'SelesaiPenebangKayu.jpg',
   },
   petani: {
     area: 'Area: Ladang Serat Subur',
     deskripsi: 'Perkebunan tanaman rami dan serat alami untuk bahan baku tali dan kerajinan.',
-    fileGambar: 'kerja.png',
+    gambarSiap: 'kerja.png',
+    gambarProses: 'kerja.gif',
+    gambarSelesai: 'SelesaiPetani.jpg',
   },
   peternak: {
     area: 'Area: Padang Penggembalaan',
     deskripsi: 'Lembah hijau tempat merawat ternak dan mengumpulkan kulit berkualitas.',
-    fileGambar: 'kerja.png',
+    gambarSiap: 'kerja.png',
+    gambarProses: 'kerja.gif',
+    gambarSelesai: 'SelesaiPeternak.jpg',
   },
   pemburu: {
     area: 'Area: Hutan Perburuan',
     deskripsi: 'Belantara liar tempat melacak hewan buruan untuk daging segar dan kulit.',
-    fileGambar: 'kerja.png',
+    gambarSiap: 'kerja.png',
+    gambarProses: 'kerja.gif',
+    gambarSelesai: 'SelesaiPemburu.jpg',
   },
 };
 
 function buatKartuKerjaUtama(userId, opsi = {}) {
-  const { mode = 'siap', pesanStatus = null, laporanKerja = null } = opsi;
+  const { mode = 'siap', pesanStatus = null, laporanKerja = null, sisaCooldown: paksaCooldown = null } = opsi;
   const pemain = hitungRegenEnergi(userId);
   if (!pemain) return kartuBelumDaftar();
 
@@ -62,9 +72,13 @@ function buatKartuKerjaUtama(userId, opsi = {}) {
     };
   }
 
+  const sisaDetikDb = Math.max(0, Math.ceil((30000 - (Date.now() - (pemain.terakhir_kerja || 0))) / 1000));
+  const sisaCooldown = paksaCooldown !== null ? paksaCooldown : sisaDetikDb;
+
   const configJob = konfigurasiProfesi[pemain.profesi];
   const infoArea = infoAreaProfesi[pemain.profesi];
   const sedangProses = mode === 'proses';
+  const sedangCooldown = sisaCooldown > 0;
 
   const alatPemain = db
     .prepare('SELECT id, nama_alat, durability, max_durability, dipakai, kondisi FROM peralatan_pemain WHERE user_id = ?')
@@ -76,7 +90,7 @@ function buatKartuKerjaUtama(userId, opsi = {}) {
     ? `${katalogItem[alatAktif.nama_alat].bonusHasil[0]}–${katalogItem[alatAktif.nama_alat].bonusHasil[1]} buah`
     : '1–2 buah';
 
-  // 1. Header Atas (Cukup Judul Area saja agar bersih)
+  // 1. Header Atas
   const teksHeader = new TextDisplayBuilder().setContent(`## ${infoArea.area}`);
 
   // 2. Dropdown Pilih Alat
@@ -109,13 +123,20 @@ function buatKartuKerjaUtama(userId, opsi = {}) {
     .setDivider(true)
     .setSpacing(SeparatorSpacingSize.Small);
 
-  // 3. Deskripsi & Gambar Ilustrasi
+  // 3. Deskripsi & Pilih File Gambar Sesuai Tahap ('siap' / 'proses' / 'selesai')
   const teksDeskripsi = new TextDisplayBuilder().setContent(infoArea.deskripsi);
 
-  const jalurGambar = path.join(__dirname, '..', 'assets', infoArea.fileGambar);
-  const lampiranGambar = new AttachmentBuilder(jalurGambar, { name: infoArea.fileGambar });
+  let namaFileGambar = infoArea.gambarSiap;
+  if (mode === 'proses') {
+    namaFileGambar = infoArea.gambarProses;
+  } else if (mode === 'selesai') {
+    namaFileGambar = infoArea.gambarSelesai;
+  }
+
+  const jalurGambar = path.join(__dirname, '..', 'assets', namaFileGambar);
+  const lampiranGambar = new AttachmentBuilder(jalurGambar, { name: namaFileGambar });
   const galeriGambar = new MediaGalleryBuilder().addItems(
-    new MediaGalleryItemBuilder().setURL(`attachment://${infoArea.fileGambar}`)
+    new MediaGalleryItemBuilder().setURL(`attachment://${namaFileGambar}`)
   );
 
   // 4. Bagian Keterangan Bawah Dinamis
@@ -124,13 +145,12 @@ function buatKartuKerjaUtama(userId, opsi = {}) {
   if (mode === 'proses') {
     isiKeteranganBawah =
       `**Sedang Bekerja...**\n` +
-      `> *Kamu sedang bekerja... Harap tunggu 5 detik.*`;
+      `> *Kamu sedang turun bekerja sebagai ${formatProfesi(pemain.profesi)}... Harap tunggu 5 detik.*`;
   } else if (mode === 'selesai' && laporanKerja) {
     isiKeteranganBawah = laporanKerja;
   } else {
     isiKeteranganBawah =
-      `> **Profesi:** ${formatProfesi(pemain.profesi)}\n` +
-      `> **Energi:** \`${pemain.energi}/100\`\n` +
+      `> **Profesi:** ${formatProfesi(pemain.profesi)}  |  **Energi:** \`${pemain.energi}/100\` *(Butuh 20 Energi)*\n` +
       `> **Estimasi Panen:** ${formatItem(configJob.hasilKerja)} (**${estimasiHasil}**)`;
     if (pesanStatus) {
       isiKeteranganBawah += `\n> *${pesanStatus}*`;
@@ -142,16 +162,18 @@ function buatKartuKerjaUtama(userId, opsi = {}) {
   // 5. Tombol Aksi
   const labelTombol = sedangProses
     ? 'Sedang Bekerja (5 detik)...'
-    : mode === 'selesai'
-      ? 'Kerja Lagi (-20 Energi)'
-      : 'Mulai Bekerja (-20 Energi)';
+    : sedangCooldown
+      ? `Istirahat (${sisaCooldown} detik)...`
+      : mode === 'selesai'
+        ? 'Kerja Lagi (-20 Energi)'
+        : 'Mulai Bekerja (-20 Energi)';
 
   const barisTombol = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
       .setCustomId('btn_rpg_mulai_kerja')
       .setLabel(labelTombol)
-      .setStyle(sedangProses ? ButtonStyle.Secondary : ButtonStyle.Success)
-      .setDisabled(sedangProses || pemain.energi < 20)
+      .setStyle(sedangProses || sedangCooldown ? ButtonStyle.Secondary : ButtonStyle.Success)
+      .setDisabled(sedangProses || sedangCooldown || pemain.energi < 20)
   );
 
   const kartuV2 = new ContainerBuilder()
